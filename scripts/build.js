@@ -61,4 +61,10 @@ export function build() {
     cpSync("src/" + file, "dist/" + file);
   cpSync("google/adapter.gs", "google/Code.gs");
 }
-if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) build();
+if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.env.VERCEL_ENV === "production") {
+    const { checkEmail } = await import("./check-email.js");
+    checkEmail(process.env);
+  }
+  build();
+}

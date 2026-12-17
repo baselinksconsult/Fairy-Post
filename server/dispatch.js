@@ -1,7 +1,8 @@
+import { getRedis } from "../lib/redis.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { reserveDelivery, database, postgres } from "./database.js";
 import { channels, providers } from "./delivery.js";
-import { makeCode, digest, redis, proofKey } from "./otp.js";
+import { makeCode, digest, proofKey } from "./otp.js";
 export function rate(env, channel) {
   const email = channel === "email",
     n = Number(email ? env.RESEND_RPS : env.META_RPS);
@@ -21,7 +22,7 @@ export async function deliver(
   if (!t.destination) return t;
   const otp = makeCode();
   const proof = digest(env, base.code, cid, otp);
-  const seconds = Math.ceil((t.end - Date.now()) / 1000);
+  const seconds = t.expiresIn;
   const pace = live
     ? async () => {
         const wait = await reserveDelivery(
@@ -44,15 +45,10 @@ export async function deliver(
   try {
     if (
       live &&
-      (await redis(
-        env,
-        "SET",
-        proofKey(cid),
-        proof,
-        "PX",
-        Math.max(1, t.end - Date.now()),
-        "NX",
-      )) !== "OK"
+      (await getRedis(env).set(proofKey(cid), proof, {
+        px: Math.max(1, t.end - Date.now()),
+        nx: true,
+      })) !== "OK"
     )
       throw Error("Unable to store proof");
     if (!live && provider.terminal) await provider.terminal(t, otp);

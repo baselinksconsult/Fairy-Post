@@ -57,13 +57,14 @@ let otp,
 globalThis.fetch = async (url, opts) => {
   const b = JSON.parse(opts.body);
   if (url.includes("upstash")) {
-    const [cmd, k, v] = b;
+    const [command, k, v] = b;
+    const cmd = command.toUpperCase();
     let result;
     if (cmd === "EVAL") result = 1;
     if (cmd === "SET") {
       assert.match(v, /^[0-9a-f]{64}$/);
-      assert.equal(b[3], "PX");
-      assert.ok(b[4] > 0 && b[4] <= 600000);
+      assert.deepEqual(b.slice(3, 5), ["nx", "px"]);
+      assert.ok(b[5] > 0 && b[5] <= 600000);
       cache.set(k, v);
       result = "OK";
     }

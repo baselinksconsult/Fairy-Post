@@ -1,7 +1,8 @@
 import { database, schema, transaction } from "../server/database.js";
 import { google } from "../server/handler.js";
 import { existsSync } from "node:fs";
-if (existsSync(".env.local")) process.loadEnvFile(".env.local");
+const envFile = existsSync(".env.local") ? ".env.local" : ".env";
+if (existsSync(envFile)) process.loadEnvFile(envFile);
 const pool = database(process.env);
 try {
   await pool.query(schema);

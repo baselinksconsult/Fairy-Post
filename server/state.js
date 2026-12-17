@@ -413,6 +413,7 @@ function transition(list, events, input, now, limit) {
       first: g.name.split(/\s+/)[0],
       destination: g[field(c.channel)],
       end: c.end,
+      expiresIn: (c.end - c.requestedAt) / 1000,
     });
     if (action === "send") {
       const available = Object.keys(methods);
@@ -436,7 +437,10 @@ function transition(list, events, input, now, limit) {
         issue("Please wait before sending another code.", 429);
       limit("send:" + input.bucket, 30, 600);
       const key = input.addressKey(channel, g[field(channel)]);
-      limit("destination:" + key, 1, input.cooldown / 1000);
+      // Keep the email promise consistent across the API, Redis and the inbox.
+      const ttl = channel === "email" ? 600000 : input.ttl;
+      const cooldown = channel === "email" ? 60000 : input.cooldown;
+      limit("destination:" + key, 1, cooldown / 1000);
       limit("hour:" + key, input.hourly, 3600);
       g.requests = [...recent, now];
       delete g.challenge;
@@ -453,11 +457,11 @@ function transition(list, events, input, now, limit) {
         channel,
         address: methods[channel],
         requestedAt: now,
-        end: now + input.ttl,
+        end: now + ttl,
         attempts: 0,
         max: input.max,
         delivery: "pending",
-        cooldowns: { ...current?.cooldowns, [channel]: now + input.cooldown },
+        cooldowns: { ...current?.cooldowns, [channel]: now + cooldown },
       };
       return change(target(g.pendingOtp), "Code requested for " + g.name);
     }

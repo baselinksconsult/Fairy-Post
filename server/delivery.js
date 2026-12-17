@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { verificationEmail } from "./email.js";
+import { missingSenderSettings } from "./config.js";
 export const enabled = (env, k) =>
   String(env[k] ?? "true").toLowerCase() === "true";
 export function channels(env, simulate = false) {
@@ -20,12 +21,7 @@ export function channels(env, simulate = false) {
         )),
     email:
       enabled(env, "EMAIL_VERIFICATION_ENABLED") &&
-      (simulate ||
-        !!(
-          env.RESEND_API_KEY &&
-          /^[^\s<>@]+@[^\s<>@]+$/.test(env.EMAIL_FROM_ADDRESS || "") &&
-          /^https:\/\/[a-z0-9.-]+\/?$/i.test(env.APP_BASE_URL || "")
-        )),
+      (simulate || missingSenderSettings(env).length === 0),
   };
 }
 export function metaPayload(t, otp, env) {
@@ -87,6 +83,8 @@ async function post(url, token, body, key, pace, tries = 2) {
   }
 }
 export async function sendEmail(env, address, mail, key, pace, tries) {
+  if (missingSenderSettings(env).length)
+    throw Error("Invalid mail configuration");
   const response = await post(
     "https://api.resend.com/emails",
     env.RESEND_API_KEY,
@@ -105,7 +103,7 @@ export async function sendEmail(env, address, mail, key, pace, tries) {
   );
   if (
     typeof response.id !== "string" ||
-    !response.id ||
+    !response.id.trim() ||
     response.id.length > 256
   )
     throw Error("Invalid mail response");

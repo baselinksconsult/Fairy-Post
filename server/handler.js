@@ -1,11 +1,13 @@
+import { getRedis } from "../lib/redis.ts";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { postgres, database } from "./database.js";
 import { providers, channels, enabled } from "./delivery.js";
 import { deliver } from "./dispatch.js";
-import { throttle, redis, proofKey, digest } from "./otp.js";
+import { throttle, proofKey, digest } from "./otp.js";
 import { drain } from "./notifications.js";
 import { issue } from "./state.js";
 import { eventSettings } from "./event.js";
+import { missingSettings } from "./config.js";
 const random = () => randomBytes(18).toString("hex");
 const equal = (left, right) => {
   const a = Buffer.from(String(left)),
@@ -50,6 +52,8 @@ export function makeHandler(
   local = false,
   defer = null,
 ) {
+  if (store === postgres && provider !== providers)
+    throw new Error("Custom delivery is only available with a test store.");
   const { invitation, directions, messages } = eventSettings(env);
   const ttl = 1000 * setting(env.OTP_EXPIRY_SECONDS, 600, 1, 600);
   const cooldown =
@@ -84,31 +88,9 @@ export function makeHandler(
         )
       )
         issue("JSON required.", 415);
-      if (!(
-        env.SESSION_SECRET?.length >= 32 &&
-        env.FAMILY_KEY?.length >= 12 &&
-        /^\d{6}$/.test(env.GATE_PIN)
-      ))
-        issue(
-          "Letters are temporarily unavailable. Please contact the family.",
-          503,
-        );
-      if (Number.isNaN(until))
-        issue("Letters are temporarily unavailable.", 503);
       if (
-        store === postgres &&
-        !(
-          env.DATABASE_URL &&
-          env.UPSTASH_REDIS_REST_URL &&
-          env.UPSTASH_REDIS_REST_TOKEN &&
-          env.OTP_HASH_SECRET?.length >= 32 &&
-          env.OTP_HASH_SECRET !== env.SESSION_SECRET &&
-          env.BRIDGE_SECRET?.length >= 32 &&
-          env.GOOGLE_SCRIPT_URL &&
-          env.VENUE_ADDRESS?.trim() &&
-          /^https:\/\/[^\s]+$/i.test(env.VENUE_MAP || "") &&
-          until
-        )
+        Number.isNaN(until) ||
+        missingSettings(env, store === postgres).length
       )
         issue(
           "Letters are temporarily unavailable. Please contact the family.",
@@ -351,8 +333,8 @@ export function makeHandler(
           success: true,
           challengeId: cid,
           maskedDestination: target.address,
-          expiresIn: ttl / 1000,
-          resendAfter: cooldown / 1000,
+          expiresIn: target.expiresIn,
+          resendAfter: target.cooldowns[target.channel],
         };
         if (defer) {
           defer(job.catch(() => {}));
@@ -378,7 +360,7 @@ export function makeHandler(
         const persistent = store === postgres;
         if (persistent) await throttle(env, bucket, "verify");
         const proof = persistent
-          ? await redis(env, "GET", proofKey(cid))
+          ? await getRedis(env).get(proofKey(cid))
           : null;
         data = await db({
           ...base,
@@ -392,7 +374,9 @@ export function makeHandler(
         if (data.guest?.device) {
           data.success = true;
           if (persistent) {
-            const cleanup = redis(env, "DEL", proofKey(cid)).catch(() => {});
+            const cleanup = getRedis(env)
+              .del(proofKey(cid))
+              .catch(() => {});
             if (defer) defer(cleanup);
             else await cleanup;
           }

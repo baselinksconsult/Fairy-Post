@@ -22,7 +22,7 @@ build();
 const port = Number(process.env.PORT || 3000);
 const dir = resolve("dist");
 const base = "http://localhost:" + port;
-if (live) process.loadEnvFile(".env.local");
+if (live) process.loadEnvFile(existsSync(".env.local") ? ".env.local" : ".env");
 if (!live) mkdirSync(".local", { recursive: true });
 if (!live && !existsSync(".local/dev.json"))
   writeFileSync(

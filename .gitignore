@@ -6,3 +6,4 @@ dist/
 *.log
 !.env.example
 src/a/thumb.jpg
+.neon
