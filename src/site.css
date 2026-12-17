@@ -160,7 +160,10 @@ button[aria-busy=true]{cursor:wait}
  .scan form input{padding:10px}.scan form button{padding:10px 14px}
 }
 
-.verification{text-align:center;margin:30px auto 0}
+.email-address{display:flex;align-items:center;justify-content:center;gap:9px;margin:20px auto;color:var(--plum)}
+.email-address svg{width:23px;flex:none;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.6;fill:none}
+.email-address strong{font-weight:600}
+.verification{overflow-wrap:anywhere;text-align:center;margin:30px auto 0}
 .verification h2{font-size:clamp(32px,7vw,40px)}
 .verification .btn{display:block;width:100%;margin-top:14px}
 .method{display:flex;gap:12px;align-items:center;padding:16px;border:1.5px solid var(--line);border-radius:16px;background:var(--paper);cursor:pointer;text-align:left;font-weight:400;transition:background .25s,border-color .25s}

@@ -1,4 +1,6 @@
 "use strict";
+// Temporary UI rollout. Server-side channel permissions apply independently.
+const EMAIL_ONLY = true;
 /* ---------- helpers ---------- */
 const $ = (s) => document.querySelector(s);
 const esc = (v) =>
@@ -80,9 +82,37 @@ async function api(action, body = {}) {
     signal: AbortSignal.timeout(45000),
   });
   const data = await response.json();
+  if (EMAIL_ONLY && action === "open") {
+    // Ignore older challenges from other channels, including after refresh.
+    if (data.pending && data.pending.channel !== "email") delete data.pending;
+    if (data.guest?.methods) {
+      const { email } = data.guest.methods;
+      data.guest.methods = email ? { email } : {};
+    }
+  }
   if (!response.ok)
-    throw Object.assign(new Error(data.error), { status: response.status });
+    throw Object.assign(new Error(displayError(data.error)), {
+      status: response.status,
+    });
   return data;
+}
+function displayError(message) {
+  if (!EMAIL_ONLY) return message;
+  switch (message) {
+    case "A guest already has this number or email address.":
+    case "That contact or invitation already exists.":
+      return "This email address is already registered.";
+    case "Please change at least one contact.":
+      return "Please enter a different email address.";
+    case "Please choose an available verification method or contact the family.":
+      return "Email verification is unavailable. Please contact the family.";
+    case "Please verify your WhatsApp number or email address first.":
+      return "Please verify your email address first.";
+    case "Add a WhatsApp number or an email address.":
+      return "Please enter the guest’s email address.";
+    default:
+      return message;
+  }
 }
 function report(error) {
   if (error.status === 401) {
@@ -262,17 +292,23 @@ function chooseMethod(g, preferred = "") {
   G.step = "methods";
   const methods = Object.keys(g.methods);
   if (!methods.length) {
-    box.innerHTML =
-      '<div class="card panel verification"><h2>Verification unavailable</h2><p class="mut">Please contact the family to arrange a verification method for your invitation.</p></div>';
+    box.innerHTML = EMAIL_ONLY
+      ? '<div class="card panel verification"><p class="kicker">THE FAIRY POST</p><h2>Verification unavailable</h2><p class="mut">We can’t send a code for this invitation. Please contact the family to check your registered email address.</p></div>'
+      : '<div class="card panel verification"><h2>Verification unavailable</h2><p class="mut">Please contact the family to check the registered contact for this invitation.</p></div>';
     return;
   }
-  selected = preferred || (methods.length === 1 ? methods[0] : "");
+  selected = methods.length === 1 ? methods[0] : preferred;
   box.innerHTML = `<form class="card panel verification" id="choice">
  <p class="kicker">THE FAIRY POST</p>
- <h2>How should we send your code?</h2>
+ ${
+   EMAIL_ONLY
+     ? `<h2>Verify your email address</h2>
+ <p class="mut">We’ll send a four-digit code to the email address on your invitation.</p>
+ <p class="email-address"><svg aria-hidden="true" viewBox="0 0 24 24">${icons.email}</svg><strong>${esc(g.methods.email)}</strong></p>`
+     : ` <h2>How should we send your code?</h2>
  <p class="mut">Choose where you'd like to receive your four-digit verification code.</p>
- ${methods.map((key) => `<label class="method"><input type="radio" name="method" value="${key}" required ${selected === key ? "checked" : ""}><svg aria-hidden="true" viewBox="0 0 24 24">${icons[key]}</svg><span><b>${titles[key]}</b><span>Send a code to</span><strong>${esc(g.methods[key])}</strong></span></label>`).join("")}
-
+ ${methods.map((key) => `<label class="method"><input type="radio" name="method" value="${key}" required ${selected === key ? "checked" : ""}><svg aria-hidden="true" viewBox="0 0 24 24">${icons[key]}</svg><span><b>${titles[key]}</b><span>Send a code to</span><strong>${esc(g.methods[key])}</strong></span></label>`).join("")}`
+ }
  <button id="sendCode" class="btn">Send verification code</button>
  <p class="mut small">After verification, this invitation will open only in this browser.</p>
  ${letter.pending ? '<button type="button" class="back" id="backToCode">Back to my code</button>' : ""}</form>`;
@@ -291,12 +327,13 @@ function chooseMethod(g, preferred = "") {
         ? "Send again in " + seconds + "s"
         : "Send verification code";
   }
-  $("#choice").onchange = (e) => {
-    if (e.target.name !== "method") return;
-    selected = e.target.value;
+  if (!EMAIL_ONLY)
+    $("#choice").onchange = (e) => {
+      if (e.target.name !== "method") return;
+      selected = e.target.value;
 
-    paint();
-  };
+      paint();
+    };
   $("#choice").onsubmit = (e) => {
     e.preventDefault();
     if (selected && !btn.disabled) sendOtp(selected);
@@ -313,7 +350,7 @@ async function sendOtp(channel, resend) {
   try {
     const data = await api("send", {
       code: currentCode,
-      channel,
+      channel: EMAIL_ONLY ? "email" : channel,
       resend,
     });
     if (data.locked) return showLetter(data);
@@ -323,7 +360,7 @@ async function sendOtp(channel, resend) {
     guest();
   } catch (err) {
     report(err);
-    if ([409, 429].includes(err.status)) await recover();
+    if ([403, 409, 429].includes(err.status)) await recover();
   } finally {
     sending = false;
     if (form) form.inert = false;
@@ -375,7 +412,8 @@ document.addEventListener("visibilitychange", () => {
 });
 function enterCode(g) {
   const { state, channel } = letter.pending;
-  const other = Object.keys(g.methods).find((k) => k !== channel);
+  const other =
+    !EMAIL_ONLY && Object.keys(g.methods).find((k) => k !== channel);
   const sent = state === "sent";
   const label =
     channel === "email"
@@ -383,7 +421,9 @@ function enterCode(g) {
       : "your WhatsApp number ending in " +
         esc(letter.pending.address.slice(-4));
   const status = {
-    pending: "Sending your code…",
+    pending: EMAIL_ONLY
+      ? "Sending your code to " + label + "…"
+      : "Sending your code…",
     failed: other
       ? "We couldn't deliver your code. Please try again or choose another method."
       : "We couldn't deliver your code. Please try again.",
@@ -391,18 +431,19 @@ function enterCode(g) {
     expired: "Your code has expired. Request a new one to continue.",
     sent: "We've sent a four-digit verification code to " + label + ".",
   };
-  box.innerHTML = `<form class="card panel verification" id="verification"><p class="kicker">ONLY FOR ${esc(g.name.toUpperCase())}</p><h2>Is this you?</h2>
+  box.innerHTML = `<form class="card panel verification" id="verification"><p class="kicker">ONLY FOR ${esc(g.name.toUpperCase())}</p><h2>${EMAIL_ONLY ? "Enter your code" : "Is this you?"}</h2>
  <p id="delivery" class="mut" role="status">${status[state]}</p>
- ${sent ? `<div class="otp" id="otp"><div class="cells" aria-hidden="true"><span></span><span></span><span></span><span></span></div><input aria-label="Four-digit verification code" id="digits" name="verification" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" enterkeyhint="done"></div><div id="feedback" role="status" class="small"></div><p class="small mut">Didn't receive your code?</p>` : ""}
- <button class="back" type="button" id="correct">Back to verification methods</button>
- <button class="back" type="button" id="again">Send the code again</button>
+ ${EMAIL_ONLY && sent ? '<p class="small mut">Check your inbox or spam folder.</p>' : ""}
+ ${sent ? `<div class="otp" id="otp"><div class="cells" aria-hidden="true"><span></span><span></span><span></span><span></span></div><input aria-label="Four-digit verification code" id="digits" name="verification" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" enterkeyhint="done"></div><div id="feedback" role="status" class="small"></div><p class="small mut">Didn’t receive the code?</p>` : ""}
+ ${EMAIL_ONLY ? "" : '<button class="back" type="button" id="correct">Back to verification methods</button>'}
+ <button class="back" type="button" id="again">Resend code</button>
  ${other ? `<button class="btn ghost" id="switch" type="button">Send via ${other === "email" ? "email" : "WhatsApp"} instead</button>` : ""}
  <p class="mut small">Your invitation is personal and protected.</p></form>`;
   const retry = $("#again"),
     swap = $("#switch");
   function tickButtons() {
     for (const [button, key, title] of [
-      [retry, channel, "Send the code again"],
+      [retry, channel, "Resend code"],
       [
         swap,
         other,
@@ -843,7 +884,7 @@ function gate() {
   }
   gb.innerHTML = `<div class="row"><h2 style="font-size:40px">The gate</h2><span class="mut small">Guest check-in</span></div>
  <div class="counts"></div>
- <div class="scan"><button class="btn" id="cam">Scan a Fairy Pass</button><form id="sf" style="display:flex;gap:8px"><input id="sq" required maxlength="90" placeholder="Family no., name or phone" aria-label="Find a guest"><button class="btn ghost" style="flex:none">Find</button></form></div>
+ <div class="scan"><button class="btn" id="cam">Scan a Fairy Pass</button><form id="sf" style="display:flex;gap:8px"><input id="sq" required maxlength="90" placeholder="Family no. or name" aria-label="Find a guest"><button class="btn ghost" style="flex:none">Find</button></form></div>
  <div class="card" id="camera" hidden><video autoplay muted playsinline></video><p class="mut small">Hold the live Fairy Pass inside the frame.</p><button class="btn ghost" id="closeCam">Stop scanning</button></div>
  <div id="res" aria-live="polite"></div>
  <div class="card box" style="margin-top:16px"><h3>Arrived</h3><div class="list"></div></div>`;
@@ -873,7 +914,7 @@ function show(r) {
     return;
   }
   if (r.kind === "bad") {
-    h = `<div class="card res bad"><h3>Stop</h3><p>${esc(r.why)}</p>${g ? `<p class="mut small">Pass belongs to ${esc(g.name)}, family ${String(g.no).padStart(2, "0")}.</p>` : ""}</div>`;
+    h = `<div class="card res bad"><h3>Stop</h3><p>${esc(r.why.replace("on their phone", "in their browser"))}</p>${g ? `<p class="mut small">Pass belongs to ${esc(g.name)}, family ${String(g.no).padStart(2, "0")}.</p>` : ""}</div>`;
   } else {
     const R = g.rsvp;
     const again = r.kind === "warn";
@@ -929,7 +970,7 @@ const invitationText = (g) =>
   S.invitation.name +
   "’s " +
   S.invitation.title +
-  ". Open your personal invitation on your phone and keep this link private. " +
+  ". Open your personal invitation and keep this link private. " +
   invitationURL(g);
 function attendees(adults, children) {
   return (
@@ -941,21 +982,33 @@ function attendees(adults, children) {
     (children === 1 ? " child" : " children")
   );
 }
+function logText(text) {
+  if (!EMAIL_ONLY) return text;
+  return text
+    .replace(/ verified via WhatsApp$/i, " verified")
+    .replace(/^Phone lock reset for /, "Browser access reset for ")
+    .replace(
+      "opened on another phone and stayed sealed",
+      "opened in another browser and stayed sealed",
+    );
+}
 function guestRow(g) {
   const r = g.rsvp;
   const delivery =
-    {
-      pending: "Code requested",
-      sent:
-        g.receipt === "delivered"
-          ? "Code delivered"
-          : g.receipt === "read"
-            ? "Code read"
-            : g.receipt === "delayed"
-              ? "Delivery delayed"
-              : "Code accepted by provider",
-      failed: "Delivery failed",
-    }[g.delivery] || "";
+    EMAIL_ONLY && g.channel !== "email"
+      ? ""
+      : {
+          pending: "Code requested",
+          sent:
+            g.receipt === "delivered"
+              ? "Code delivered"
+              : g.receipt === "read"
+                ? "Code read"
+                : g.receipt === "delayed"
+                  ? "Delivery delayed"
+                  : "Code accepted by provider",
+          failed: "Delivery failed",
+        }[g.delivery] || "";
   const badge =
     g.status === 3
       ? "Checked in"
@@ -973,13 +1026,13 @@ function guestRow(g) {
    ${r.notes ? `<div><span class="food">${esc(r.notes)}</span></div>` : ""}
    ${g.status === 3 ? `<div class="small">Arrived · ${attendees(g.inA, g.inK.length)} at ${hm(g.at)}</div>` : ""}`
     : "";
-  return `<div class="li"><div><b>${String(g.no).padStart(2, "0")}</b> · ${esc(g.name)} <span class="mut small">${esc(Object.values(g.methods).join(" · ") || "Add a verification contact")} · up to ${g.allowA}+${g.allowK}</span>
- <div class="small mut">${g.openedAt || g.device ? "Invitation opened" : "Invitation created"} · ${g.device ? "Verified via " + titles[g.verifiedVia] + (g.verifiedAt ? " · " + new Date(g.verifiedAt).toLocaleString() : "") : "Unverified"} · ${g.rsvp ? (g.rsvp.coming ? "RSVP confirmed" : "Declined") : "Awaiting RSVP"}</div>
+  return `<div class="li"><div><b>${String(g.no).padStart(2, "0")}</b> · ${esc(g.name)} <span class="mut small">${esc(EMAIL_ONLY ? g.methods.email || "Email needed" : Object.values(g.methods).join(" · ") || "Add a verification contact")} · up to ${g.allowA}+${g.allowK}</span>
+ <div class="small mut">${g.openedAt || g.device ? "Invitation opened" : "Invitation created"} · ${g.device ? (EMAIL_ONLY && g.verifiedVia !== "email" ? "Verified" : "Verified via " + titles[g.verifiedVia]) + (g.verifiedAt ? " · " + new Date(g.verifiedAt).toLocaleString() : "") : "Unverified"} · ${g.rsvp ? (g.rsvp.coming ? "RSVP confirmed" : "Declined") : "Awaiting RSVP"}</div>
  ${delivery ? `<div class="small ${g.delivery === "failed" ? "flag" : "mut"}">${delivery} · ${titles[g.channel]} · ${new Date(g.requestedAt).toLocaleString()}</div>` : ""}
- ${g.failedAt && g.delivery !== "failed" ? `<div class="small mut">Last delivery failure · ${new Date(g.failedAt).toLocaleString()}</div>` : ""}${g.notification ? `<div class="small mut">Organiser email · ${esc(g.notification)}</div>` : ""}${details}</div>
+ ${(!EMAIL_ONLY || g.channel === "email") && g.failedAt && g.delivery !== "failed" ? `<div class="small mut">Last delivery failure · ${new Date(g.failedAt).toLocaleString()}</div>` : ""}${g.notification ? `<div class="small mut">Organiser email · ${esc(g.notification)}</div>` : ""}${details}</div>
    <div class="row"><span class="st s${r && !r.coming ? "x" : g.status}">${badge}</span>
-   ${g.device ? `<button class="btn ghost" data-unlock="${g.id}">New phone</button>` : ""}
-   <button class="btn ghost" data-edit="${g.id}">Edit contacts</button>
+   ${g.device && (!EMAIL_ONLY || g.methods.email) ? `<button class="btn ghost" data-unlock="${g.id}">Reset access</button>` : ""}
+   <button class="btn ghost" data-edit="${g.id}">${EMAIL_ONLY ? (g.methods.email ? "Edit email" : "Add email") : "Edit contacts"}</button>
    <button class="btn ghost" data-link="${g.id}">Copy link</button>
    <button class="btn ghost" data-copy="${g.id}">Copy letter</button></div></div>`;
 }
@@ -1046,18 +1099,18 @@ function family() {
   if (G.tab === "guests")
     body = `<div class="card box"><h3>Guest list</h3>${S.guests.map(guestRow).join("") || '<p class="mut">No letters yet.</p>'}</div>`;
   if (G.tab === "new")
-    body = `<form class="card box" id="nf" style="max-width:560px"><h3>Send a new letter</h3><p class="mut small" style="margin-top:0">Enter at least one contact for verification. Send the link privately.</p><label for="nn">Guest's full name</label><input id="nn" maxlength="80" required><label for="np">WhatsApp number</label><input id="np" type="tel" maxlength="40" placeholder="Nigerian number or +country code" autocomplete="off"><label for="ne">Email address</label><input id="ne" type="email" maxlength="254" autocapitalize="none" autocomplete="off" placeholder="Guest’s email address"><div class="row" style="margin-top:16px"><span>Grown-ups allowed</span><div class="stepper"><button type="button" data-na="-1" aria-label="Fewer">−</button><output id="na">2</output><button type="button" data-na="1" aria-label="More">+</button></div></div><div class="row" style="margin-top:10px"><span>Little fairies allowed</span><div class="stepper"><button type="button" data-nk="-1" aria-label="Fewer">−</button><output id="nk">2</output><button type="button" data-nk="1" aria-label="More">+</button></div></div><button class="btn" style="width:100%;margin-top:18px">Create the letter</button><div id="nout"></div></form>`;
+    body = `<form class="card box" id="nf" style="max-width:560px"><h3>Send a new letter</h3><p class="mut small" style="margin-top:0">${EMAIL_ONLY ? "Use the guest’s email address for verification." : "Enter at least one contact for verification."} Send the link privately.</p><label for="nn">Guest's full name</label><input id="nn" maxlength="80" required>${EMAIL_ONLY ? "" : `<label for="np">WhatsApp number</label><input id="np" type="tel" maxlength="40" placeholder="Nigerian number or +country code" autocomplete="off">`}<label for="ne">Email address</label><input id="ne" type="email" ${EMAIL_ONLY ? "required" : ""} maxlength="254" autocapitalize="none" autocomplete="off" placeholder="Guest’s email address"><div class="row" style="margin-top:16px"><span>Grown-ups allowed</span><div class="stepper"><button type="button" data-na="-1" aria-label="Fewer">−</button><output id="na">2</output><button type="button" data-na="1" aria-label="More">+</button></div></div><div class="row" style="margin-top:10px"><span>Little fairies allowed</span><div class="stepper"><button type="button" data-nk="-1" aria-label="Fewer">−</button><output id="nk">2</output><button type="button" data-nk="1" aria-label="More">+</button></div></div><button class="btn" style="width:100%;margin-top:18px">Create the letter</button><div id="nout"></div></form>`;
   if (G.tab === "wishes")
     body = `<div class="card box"><h3>The Wishing Well</h3>${S.wishes.map((w) => `<div class="wish"><p>“${esc(w.w)}”</p><span class="mut small">${esc(w.n)}</span></div>`).join("") || '<p class="mut">No wishes yet.</p>'}</div>`;
   if (G.tab === "msgs")
-    body = `<div class="card box"><h3>Messages</h3><p class="mut small" style="margin-top:0">Ready to send on WhatsApp. Copy, then paste.</p>${S.messages
+    body = `<div class="card box"><h3>Messages</h3><p class="mut small" style="margin-top:0">Copy a message to share with your guests.</p>${S.messages
       .map(
         (m, i) =>
           `<div style="margin-top:14px"><div class="row"><b>${esc(m[0])}</b><button class="btn ghost" data-m="${i}" style="padding:8px 14px;min-height:40px;font-size:12px">Copy</button></div><div class="msg">${esc(m[1])}</div></div>`,
       )
       .join("")}</div>`;
   if (G.tab === "guard")
-    body = `<div class="card box"><h3>Privacy log</h3><p class="mut small" style="margin-top:0">Every letter opened, every reply, every arrival and every attempt that was stopped.</p>${S.log.map((l) => `<div class="log"><time>${hm(l.at)}</time><span class="${l.x ? "flag" : ""}">${esc(l.t)}</span></div>`).join("")}</div>`;
+    body = `<div class="card box"><h3>Privacy log</h3><p class="mut small" style="margin-top:0">Every letter opened, every reply, every arrival and every attempt that was stopped.</p>${S.log.map((l) => `<div class="log"><time>${hm(l.at)}</time><span class="${l.x ? "flag" : ""}">${esc(logText(l.t))}</span></div>`).join("")}</div>`;
   // Keep the navigation mounted so choosing a section can animate the menu closed.
   if (!$("#family-content")) {
     fb.innerHTML = `<nav class="family-nav" aria-label="Family Room">
@@ -1130,12 +1183,13 @@ function family() {
         const form = document.createElement("form");
         form.id = "editContact";
         form.className = "panel card";
-        form.innerHTML = `<h3>Update contacts for ${esc(g.name)}</h3><p class="small mut">Leave a field blank to keep its current value. Saving cancels the old link. Send the guest the new link to verify again. Their RSVP stays saved.</p>
-   ${["whatsapp", "email"].map((key) => `<label for="edit-${key}">${titles[key]} · ${esc(g.methods[key] || "Not added")}</label><input id="edit-${key}" type="${key === "email" ? "email" : "tel"}" maxlength="${key === "email" ? 254 : 40}" autocomplete="off">${g.methods[key] ? `<label class="remove"><input type="checkbox" id="remove-${key}"> Remove ${titles[key]}</label>` : ""}`).join("")}
-   <div class="row" style="margin-top:16px"><button type="button" class="back">Cancel</button><button class="btn">Save contacts</button></div>`;
+        const keys = EMAIL_ONLY ? ["email"] : ["whatsapp", "email"];
+        form.innerHTML = `<h3>${EMAIL_ONLY ? "Email address for" : "Update contacts for"} ${esc(g.name)}</h3><p class="small mut">${EMAIL_ONLY ? "Enter the guest’s new email address." : "Leave a field blank to keep its current value."} Saving cancels the old link. Send the guest the new link to verify again. Their RSVP stays saved.</p>
+   ${keys.map((key) => `<label for="edit-${key}">${titles[key]} · ${esc(g.methods[key] || "Not added")}</label><input id="edit-${key}" type="${key === "email" ? "email" : "tel"}" maxlength="${key === "email" ? 254 : 40}" autocomplete="off" ${EMAIL_ONLY ? 'required autocapitalize="none"' : ""}>${!EMAIL_ONLY && g.methods[key] ? `<label class="remove"><input type="checkbox" id="remove-${key}"> Remove ${titles[key]}</label>` : ""}`).join("")}
+   <div class="row" style="margin-top:16px"><button type="button" class="back">Cancel</button><button class="btn">${EMAIL_ONLY ? "Save email" : "Save contacts"}</button></div>`;
         button.closest(".li").after(form);
         form.querySelector(".back").onclick = () => form.remove();
-        for (const key of ["whatsapp", "email"]) {
+        for (const key of keys) {
           const remove = $("#remove-" + key);
           if (remove)
             remove.onchange = () =>
@@ -1151,11 +1205,15 @@ function family() {
             await api("contact", {
               id: g.id,
               version: g.version,
-              phone: field("whatsapp"),
-              email: field("email"),
+              // Omit hidden fields. An empty value would erase a saved contact.
+              ...Object.fromEntries(keys.map((key) => [key, field(key)])),
             });
             await loadStaff("family", true);
-            notice("Contacts saved. Copy and send the new link.");
+            notice(
+              EMAIL_ONLY
+                ? "Email saved. Copy and send the new link."
+                : "Contacts saved. Copy and send the new link.",
+            );
           });
         };
         form.scrollIntoView({ block: "nearest" });
@@ -1208,7 +1266,7 @@ function family() {
 
     nf.onsubmit = (e) => {
       e.preventDefault();
-      if (!$("#np").value.trim() && !$("#ne").value.trim()) {
+      if (!EMAIL_ONLY && !$("#np").value.trim() && !$("#ne").value.trim()) {
         notice("Add a WhatsApp number or an email address.");
         $("#np").focus();
         return;
@@ -1216,7 +1274,7 @@ function family() {
       run(nf.querySelector("button.btn"), async () => {
         const { guest: g } = await api("create", {
           name: $("#nn").value.trim(),
-          phone: $("#np").value.trim(),
+          ...(!EMAIL_ONLY && { phone: $("#np").value.trim() }),
           email: $("#ne").value.trim(),
 
           allowA: a,
