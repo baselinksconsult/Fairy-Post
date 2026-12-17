@@ -1,0 +1,30 @@
+{
+  "name": "the-fairy-post",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "build": "node scripts/build.js",
+    "dev": "node scripts/dev.js --local-test",
+    "start": "node scripts/dev.js --connected",
+    "test": "node --test",
+    "setup": "node scripts/setup.js",
+    "connected": "node scripts/dev.js --connected",
+    "migrate": "node scripts/migrate.js",
+    "test:load": "node scripts/load.js"
+  },
+  "dependencies": {
+    "@fontsource/cormorant-garamond": "5.3.1",
+    "@fontsource/montserrat": "5.3.1",
+    "@fontsource/pinyon-script": "5.3.1",
+    "@vercel/functions": "4.0.3",
+    "libphonenumber-js": "1.13.19",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "prettier": "3.10.3"
+  }
+}

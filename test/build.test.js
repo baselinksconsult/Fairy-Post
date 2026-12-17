@@ -1,0 +1,86 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  readFileSync,
+  readdirSync,
+  mkdtempSync,
+  cpSync,
+  rmSync,
+  existsSync,
+} from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
+
+test("Production build has private entry points, original artwork and no demo assets", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "fairy-site-"));
+  try {
+    for (const dir of [
+      "src",
+      "server",
+      "scripts",
+      "google",
+      "package.json",
+      "node_modules/@fontsource",
+    ])
+      cpSync(dir, join(cwd, dir), { recursive: true });
+    execFileSync(process.execPath, ["scripts/build.js"], { cwd });
+    const read = (file) => readFileSync(join(cwd, "dist", file), "utf8");
+    const home = read("index.html");
+    assert.match(home, /PRIVATE INVITATION/);
+    assert.doesNotMatch(
+      home,
+      /href="\/(?:gate|family)|<nav|<button|<form|app\.js/,
+    );
+    const pages = readdirSync(join(cwd, "dist"))
+      .filter((f) => /\.(html|css|js)$/.test(f))
+      .map(read)
+      .join("\n");
+    assert.doesNotMatch(
+      pages,
+      /FAIRY_EVENT_JSON|Overview|tryBar|Reset demo|Open as |\/preview|localStorage|data-v=|type="file"|GATE_PIN|SESSION_SECRET|META_WHATSAPP_|META_APP_SECRET|UPSTASH_|RESEND_WEBHOOK_SECRET|OTP_HASH_SECRET|RESEND_API_KEY|DATABASE_URL|BRIDGE_SECRET|FAMILY_KEY|terminalOtp|data-guest/i,
+    );
+    assert.ok(!existsSync(join(cwd, "dist/a/thumb.jpg")));
+    for (const file of readdirSync(join(cwd, "dist/a")))
+      assert.deepEqual(
+        readFileSync(join(cwd, "dist/a", file)),
+        readFileSync(join("src/a", file)),
+      );
+    const vercel = JSON.parse(readFileSync("vercel.json", "utf8"));
+    for (const route of ["/invite/:path*", "/gate", "/family"])
+      assert.ok(
+        vercel.rewrites.some(
+          (r) => r.source === route && r.destination === "/live.html",
+        ),
+      );
+    assert.doesNotMatch(readFileSync("scripts/dev.js", "utf8"), /\/preview/);
+    assert.doesNotMatch(
+      readFileSync("api/fairy.js", "utf8"),
+      /localStore|terminalOtp|scripts\/local/,
+    );
+    assert.equal(
+      readFileSync(join(cwd, "google/Code.gs"), "utf8").replaceAll(
+        "\r\n",
+        "\n",
+      ),
+      readFileSync("google/Code.gs", "utf8").replaceAll("\r\n", "\n"),
+    );
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("Private event configuration is validated and kept out of the public build", async () => {
+  const { eventSettings } = await import("../server/event.js");
+  const config = { invitation: {name:"Private Name", title:"Private title", occasion:"Private date"}, directions:"Private directions", messages:[["Day", "Private note"]] };
+  assert.deepEqual(eventSettings({FAIRY_EVENT_JSON: JSON.stringify(config)}), config);
+  assert.equal(eventSettings({}).directions, "");
+  assert.throws(() => eventSettings({FAIRY_EVENT_JSON:"invalid"}), /FAIRY_EVENT_JSON/);
+  if (existsSync(".local/event.json")) {
+    const {invitation,directions} = eventSettings({FAIRY_EVENT_JSON:readFileSync(".local/event.json","utf8")});
+    for(const filename of ["index.html","live.html","app.js","entry.js","site.css","dust.js"]){
+      const src=readFileSync(join("dist",filename),"utf8");
+      for(const value of [invitation.occasion,directions]) if(value.length>10) assert.ok(!src.includes(value),"Private event details in "+filename);
+    }
+  }
+});

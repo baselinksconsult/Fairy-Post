@@ -1,0 +1,8 @@
+node_modules/
+.env*
+.local/
+dist/
+.vercel/
+*.log
+!.env.example
+src/a/thumb.jpg
