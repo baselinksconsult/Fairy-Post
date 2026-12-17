@@ -1,4 +1,4 @@
-import { getRedis } from "../lib/redis.ts";
+import { getRedis } from "../lib/redis.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { reserveDelivery, database, postgres } from "./database.js";
 import { channels, providers } from "./delivery.js";

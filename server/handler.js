@@ -1,4 +1,4 @@
-import { getRedis } from "../lib/redis.ts";
+import { getRedis } from "../lib/redis.js";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { postgres, database } from "./database.js";
 import { providers, channels, enabled } from "./delivery.js";

@@ -1,4 +1,4 @@
-import { getRedis } from "../lib/redis.ts";
+import { getRedis } from "../lib/redis.js";
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 function issue(message, status) {
   throw Object.assign(Error(message), { status });
