@@ -7,7 +7,7 @@ import { throttle, proofKey, digest } from "./otp.js";
 import { drain } from "./notifications.js";
 import { issue } from "./state.js";
 import { eventSettings } from "./event.js";
-import { missingSettings } from "./config.js";
+import { missingSettings, staffMissingSettings } from "./config.js";
 const random = () => randomBytes(18).toString("hex");
 const equal = (left, right) => {
   const a = Buffer.from(String(left)),
@@ -75,6 +75,7 @@ export function makeHandler(
     });
     const result = (data, status = 200) =>
       Response.json(data, { headers, status });
+    let action, role, code, id, version, kids, adults, text;
     try {
       if (request.method !== "POST") issue("POST required.", 405);
       if (
@@ -88,14 +89,6 @@ export function makeHandler(
         )
       )
         issue("JSON required.", 415);
-      if (
-        Number.isNaN(until) ||
-        missingSettings(env, store === postgres).length
-      )
-        issue(
-          "Letters are temporarily unavailable. Please contact the family.",
-          503,
-        );
       const raw = await request.text();
       if (raw.length > 8192) issue("Request is too large.", 413);
       let b;
@@ -134,7 +127,46 @@ export function makeHandler(
             operation === "switch-channel" ? b.challengeId : undefined,
         };
       }
-      const { action, role, code, id, version, kids, adults, text } = b;
+      ({ action, role, code, id, version, kids, adults, text } = b);
+      const familyActions = new Set([
+        "family",
+        "create",
+        "contact",
+        "reset",
+        "note",
+      ]);
+      const gateActions = new Set([
+        "gate",
+        "find",
+        "scan",
+        "check",
+        "admit",
+        "late",
+      ]);
+      const staffAction =
+        role === "family" ||
+        role === "gate" ||
+        familyActions.has(action) ||
+        gateActions.has(action);
+      if (store === postgres && staffAction) {
+        const staffMissing = staffMissingSettings(env, role, action);
+        if (staffMissing.length) {
+          console.error("[fairy-api] staff_configuration_error", {
+            missing: staffMissing,
+          });
+          issue("Family and gate configuration is incomplete.", 503);
+        }
+      } else if (
+        store === postgres &&
+        (Number.isNaN(until) || missingSettings(env, true).length)
+      ) {
+        const missing = missingSettings(env, true);
+        console.error("[fairy-api] configuration_error", { missing });
+        issue(
+          "Letters are temporarily unavailable. Please contact the family.",
+          503,
+        );
+      }
       const cookies = Object.fromEntries(
         (request.headers.get("cookie") || "")
           .split(/;\s*/)
@@ -421,6 +453,26 @@ export function makeHandler(
       }
       return result(data);
     } catch (e) {
+      const knownActions = new Set([
+        "login",
+        "family",
+        "gate",
+        "create",
+        "contact",
+        "reset",
+        "note",
+        "find",
+        "scan",
+        "check",
+        "admit",
+        "late",
+      ]);
+      const status = e.status || 503;
+      if (status >= 500 || status === 429)
+        console.error("[fairy-api] request_failed", {
+          action: knownActions.has(action) ? action : "unknown",
+          status,
+        });
       return result(
         {
           error: e.status

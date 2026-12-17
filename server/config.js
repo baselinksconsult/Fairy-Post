@@ -35,3 +35,39 @@ export function missingSenderSettings(env) {
   };
   return Object.keys(required).filter((name) => !required[name]);
 }
+
+export function staffMissingSettings(env, role, action) {
+  const familyActions = new Set([
+    "family",
+    "create",
+    "contact",
+    "reset",
+    "note",
+  ]);
+  const gateActions = new Set([
+    "gate",
+    "find",
+    "scan",
+    "check",
+    "admit",
+    "late",
+  ]);
+  const missing = [];
+  if (!(env.SESSION_SECRET?.length >= 32)) missing.push("SESSION_SECRET");
+  if (!env.DATABASE_URL) missing.push("DATABASE_URL");
+  if (
+    role === "family" ||
+    familyActions.has(action) ||
+    (action === "login" && role === "family")
+  ) {
+    if (!(env.FAMILY_KEY?.length >= 12)) missing.push("FAMILY_KEY");
+  }
+  if (
+    role === "gate" ||
+    gateActions.has(action) ||
+    (action === "login" && role === "gate")
+  ) {
+    if (!/^\d{6}$/.test(env.GATE_PIN || "")) missing.push("GATE_PIN");
+  }
+  return missing;
+}

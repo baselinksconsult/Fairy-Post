@@ -12,6 +12,24 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 
+test("Staff login settings do not require Google Sheets or Redis", async () => {
+  const { staffMissingSettings } = await import("../server/config.js");
+  const env = {
+    SESSION_SECRET: "x".repeat(32),
+    DATABASE_URL: "postgres://example.invalid/fairy",
+    FAMILY_KEY: "family-key-long",
+  };
+  assert.deepEqual(staffMissingSettings(env, "family", "login"), []);
+  assert.deepEqual(
+    staffMissingSettings(
+      { ...env, GATE_PIN: "123456" },
+      "gate",
+      "login",
+    ),
+    [],
+  );
+});
+
 test("Production build has private entry points, original artwork and no demo assets", () => {
   const cwd = mkdtempSync(join(tmpdir(), "fairy-site-"));
   try {
