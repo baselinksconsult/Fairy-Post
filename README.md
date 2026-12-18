@@ -1,12 +1,12 @@
 # The Fairy Post
 
-The family creates private letters with a name and party allowances. Guests verify their own email through Resend before replying. Node.js generates and verifies the codes. PostgreSQL records RSVPs and queues changes for the existing Google workbook and Form. Upstash Redis holds expiring verification proofs and IP counters.
+The family creates private letters with a name, party allowances and an optional guest email. Guests verify their email through Resend before replying. Node.js generates and verifies the codes. PostgreSQL records RSVPs and queues changes for the existing Google workbook and Form. Upstash Redis holds expiring verification proofs and IP counters.
 
 **Release order** — Back up the event, configure the stores and providers, apply the database schema, update Apps Script, deploy to Vercel and test a private invitation. Use a separate event for connected tests. See [test results and phone checks](TESTING.md).
 
 ## Email verification release check
 
-The current guest interface uses email only. For new and existing unclaimed invitations the guest supplies an email address. A pending code is tied to that address and browser. The server saves the address as the guest contact only after successful verification. The server starts the ten-minute lifetime and sixty-second cooldown when it accepts a request. These timings are fixed for email. The configurable timing settings still apply to WhatsApp. A resend invalidates the previous challenge.
+The current guest interface uses email only. A family-supplied address on a new letter is fixed for verification. Without one, the guest supplies their address and it becomes the guest contact upon successful verification. Earlier unclaimed letters still allow guest entry. A pending code is tied to its address and browser. The server starts the ten-minute lifetime and sixty-second cooldown when it accepts a request. These timings are fixed for email. The configurable timing settings still apply to WhatsApp. A resend invalidates the previous challenge.
 
 Run **npm run check:email** in the environment being checked. The command reads the process environment and, outside Vercel, private .env and .env.local files if present. Shell variables take priority, then .env.local, then .env. It returns a nonzero result on invalid configuration and reports variable names only. Production Vercel builds issue the same warning without stopping the build. A successful build alone cannot confirm delivery.
 
@@ -62,8 +62,8 @@ Use the same hostname throughout a session. A link with localhost only works on 
 
 ## Invitations and attendance
 
-1. In **New letter**, enter the guest’s name and adult and child allowances. Create the letter.
-2. Share the link privately. Whoever verifies an email first claims the invitation. The guest opens the envelope, accepts, enters their email and requests a code. They can correct a typo and request another code after the cooldown. Each address must be unique.
+1. In **New letter**, enter the guest’s name and adult and child allowances. Leave **I have the guest’s email** on to enter their address. The guest sees a masked address and can request a code only there. Switch it off to clear the field and let the guest enter their own email. Create the letter.
+2. Share the link privately. Whoever verifies first claims the invitation. The guest opens the envelope, accepts and requests a code. Guests entering their own email can correct a typo and request another code after the cooldown. Each address must be unique.
 3. Paste or enter four digits to continue directly to RSVP. The same browser can resume a pending verification or reopen a verified invitation while its cookie is valid. Another browser cannot claim a verified letter. Have guests use one browser throughout. WhatsApp’s embedded browser may have different cookies.
 4. Guests can request a new email code after the countdown. A confirmed reply opens the address, rotating pass and Wishing Well. If enabled, separate emails notify the organiser of confirmations, edits and declines.
 5. **Reset access** retires the link, pass, pending code and browser access. Confirm the adult’s identity first. Share the new link privately. A replacement for an email-verified invitation requires the previously verified address. The guest ID and prior RSVP remain.
@@ -124,7 +124,7 @@ The UI uses POST /api/fairy. These JSON endpoints share its implementation and H
 
 | POST path | Required fields |
 | --- | --- |
-| /api/auth/send-otp | invitationToken, channel (email), email (guest address) |
+| /api/auth/send-otp | invitationToken, channel (email), email (only when the guest supplies it) |
 | /api/auth/resend-otp | invitationToken, challengeId, channel |
 | /api/auth/switch-channel | invitationToken, challengeId, channel (the other saved method) |
 | /api/auth/verify-otp | invitationToken, challengeId, code (four-character string) |

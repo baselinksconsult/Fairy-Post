@@ -95,6 +95,15 @@ main.private{display:grid;place-content:center;text-align:center;min-height:100v
 .li .btn{padding:10px 16px;min-height:44px;font-size:13px}
 
 .fam{max-width:1100px;margin:0 auto}
+.email-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;margin:12px 0 0;cursor:pointer;color:var(--ink);font-size:15px}
+.email-toggle input{appearance:none;flex:none;width:46px;height:26px;padding:3px;margin:0;cursor:pointer;border:none;border-radius:20px;background:var(--mut);transition:background-color .2s}
+.email-toggle input::before{content:"";display:block;width:20px;height:20px;border-radius:50%;background:white;box-shadow:0 1px 4px #32164340;transition:transform .2s ease}
+.email-toggle input:checked{background:var(--plumbg)}
+.email-toggle input:checked::before{transform:translateX(20px)}
+#email-hint{margin:0}
+.email-field:not([hidden]){animation:email-reveal .2s ease}
+@keyframes email-reveal{from{opacity:0;transform:translateY(-4px)}}
+@media(forced-colors:active){.email-toggle input{appearance:auto}.email-toggle input::before{display:none}}
 .family-nav{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px 12px;margin-bottom:14px}
 .family-nav h2{font-size:40px}
 #family-menu{display:none}

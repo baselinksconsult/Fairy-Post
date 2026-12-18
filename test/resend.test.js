@@ -314,3 +314,63 @@ test("Unclaimed letters accept the guest's own email and bind only after verific
   await other("send", { ...own, code: replacement });
   assert.equal(sent[2].destination, own.email);
 });
+
+test("The family email switch fixes delivery for this letter only, including resend and reset", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const env = fixture(),
+    sent = [];
+  const handler = makeHandler(env, localStore(), {
+    terminal: (target, otp) => sent.push({ ...target, otp }),
+  });
+  const family = browser(handler),
+    guest = browser(handler),
+    other = browser(handler);
+  await family("login", { role: "family", key: env.FAMILY_KEY });
+  const form = { name: "Guest", allowA: 1, allowK: 0 };
+  const fixed = { ...form, emailAssigned: true };
+  for (const email of [undefined, "", "invalid"])
+    await family("create", { ...fixed, email }, 400);
+  const email = "private@example.org";
+  const {
+    guest: { id, code },
+  } = await family("create", { ...fixed, email });
+  const opened = await guest("open", { code });
+  assert.equal(opened.guest.emailAssigned, true);
+  assert.equal(opened.guest.canEnterEmail, false);
+  assert.equal(opened.guest.methods.email, "pr***@example.org");
+  assert.ok(!JSON.stringify(opened).includes(email));
+  const request = { code, channel: "email" };
+  await guest("send", { ...request, email: "other@example.org" }, 403);
+  await guest("send", { code, channel: "whatsapp" }, 403);
+  assert.equal(sent.length, 0);
+  const first = await guest("send", request);
+  assert.equal(sent[0].destination, email);
+  t.mock.timers.tick(60000);
+  const second = await guest("send", { ...request, resend: first.cid });
+  assert.equal(sent[1].destination, email);
+  await guest("verify", { code, cid: second.cid, otp: sent[1].otp });
+  assert.equal((await other("open", { code })).locked, true);
+  const replacement = (await family("reset", { id })).guest.code;
+  assert.ok((await other("open", { code: replacement })).guest.emailAssigned);
+  await other(
+    "send",
+    { ...request, code: replacement, email: "other@example.org" },
+    403,
+  );
+  t.mock.timers.tick(60000);
+  await other("send", { ...request, code: replacement });
+  assert.equal(sent[2].destination, email);
+  const next = (await family("create", form)).guest;
+  assert.equal(next.emailAssigned, false);
+  assert.equal(
+    (await guest("open", { code: next.code })).guest.canEnterEmail,
+    true,
+  );
+  await guest("send", { code: next.code, channel: "email" }, 400);
+  await guest("send", {
+    code: next.code,
+    channel: "email",
+    email: "own@example.org",
+  });
+  assert.equal(sent[3].destination, "own@example.org");
+});

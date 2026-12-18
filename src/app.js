@@ -85,7 +85,8 @@ async function api(action, body = {}) {
   if (EMAIL_ONLY && action === "open") {
     // Ignore older challenges from other channels, including after refresh.
     if (data.pending && data.pending.channel !== "email") delete data.pending;
-    if (data.guest && !data.guest.device) data.guest.methods = {};
+    if (data.guest && !data.guest.device && !data.guest.emailAssigned)
+      data.guest.methods = {};
   }
   if (!response.ok)
     throw Object.assign(new Error(displayError(data.error)), {
@@ -285,7 +286,7 @@ function chooseMethod(g, preferred = "") {
   clearTimeout(deliveryTimer);
   G.step = "methods";
   const methods = EMAIL_ONLY
-    ? g.canEnterEmail
+    ? g.canEnterEmail || (g.emailAssigned && g.methods.email)
       ? ["email"]
       : []
     : Object.keys(g.methods);
@@ -300,7 +301,11 @@ function chooseMethod(g, preferred = "") {
  <p class="kicker">THE FAIRY POST</p>
  ${
    EMAIL_ONLY
-     ? `<h2>Verify your email address</h2>
+     ? g.emailAssigned
+       ? `<h2>Verify your email address</h2>
+ <p class="mut">We’ll send a four-digit code to <strong style="overflow-wrap:anywhere">${esc(g.methods.email)}</strong> to open your invitation.</p>
+ <p class="small mut">If this isn’t your email, please contact the family.</p>`
+       : `<h2>Verify your email address</h2>
  <p class="mut">Enter your email and we’ll send you a four-digit code to open your invitation.</p>
  <label for="guest-email" style="text-align:left">Your email address</label>
  <input id="guest-email" name="email" type="email" maxlength="254" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="you@example.com" required>`
@@ -436,7 +441,7 @@ function enterCode(g) {
  <p id="delivery" class="mut" role="status">${status[state]}</p>
  ${EMAIL_ONLY && sent ? '<p class="small mut">Check your inbox or spam folder.</p>' : ""}
  ${sent ? `<div class="otp" id="otp"><div class="cells" aria-hidden="true"><span></span><span></span><span></span><span></span></div><input aria-label="Four-digit verification code" id="digits" name="verification" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" enterkeyhint="done"></div><div id="feedback" role="status" class="small"></div><p class="small mut">Didn’t receive the code?</p>` : ""}
- <button class="back" type="button" id="correct">${EMAIL_ONLY ? "Change email address" : "Back to verification methods"}</button>
+ ${g.emailAssigned ? "" : `<button class="back" type="button" id="correct">${EMAIL_ONLY ? "Change email address" : "Back to verification methods"}</button>`}
  <button class="back" type="button" id="again">Resend code</button>
  ${other ? `<button class="btn ghost" id="switch" type="button">Send via ${other === "email" ? "email" : "WhatsApp"} instead</button>` : ""}
  <p class="mut small">Your invitation is personal and protected.</p></form>`;
@@ -1030,7 +1035,7 @@ function guestRow(g) {
    ${r.notes ? `<div><span class="food">${esc(r.notes)}</span></div>` : ""}
    ${g.status === 3 ? `<div class="small">Arrived · ${attendees(g.inA, g.inK.length)} at ${hm(g.at)}</div>` : ""}`
     : "";
-  return `<div class="li"><div><b>${String(g.no).padStart(2, "0")}</b> · ${esc(g.name)} <span class="mut small">${g.device && g.verifiedVia === "email" && g.methods.email ? esc(g.methods.email) + " · " : ""} up to ${g.allowA}+${g.allowK}</span>
+  return `<div class="li"><div><b>${String(g.no).padStart(2, "0")}</b> · ${esc(g.name)} <span class="mut small">${(g.emailAssigned || (g.device && g.verifiedVia === "email")) && g.methods.email ? esc(g.methods.email) + " · " : ""} up to ${g.allowA}+${g.allowK}</span>
  <div class="small mut">${g.openedAt || g.device ? "Invitation opened" : "Invitation created"} · ${g.device ? (EMAIL_ONLY && g.verifiedVia !== "email" ? "Verified" : "Verified via " + titles[g.verifiedVia]) + (g.verifiedAt ? " · " + new Date(g.verifiedAt).toLocaleString() : "") : "Unverified"} · ${g.rsvp ? (g.rsvp.coming ? "RSVP confirmed" : "Declined") : "Awaiting RSVP"}</div>
  ${delivery ? `<div class="small ${g.delivery === "failed" ? "flag" : "mut"}">${delivery} · ${titles[g.channel]} · ${new Date(g.requestedAt).toLocaleString()}</div>` : ""}
  ${(!EMAIL_ONLY || g.channel === "email") && g.failedAt && g.delivery !== "failed" ? `<div class="small mut">Last delivery failure · ${new Date(g.failedAt).toLocaleString()}</div>` : ""}${g.notification ? `<div class="small mut">Organiser email · ${esc(g.notification)}</div>` : ""}${details}</div>
@@ -1102,7 +1107,13 @@ function family() {
   if (G.tab === "guests")
     body = `<div class="card box"><h3>Guest list</h3>${S.guests.map(guestRow).join("") || '<p class="mut">No letters yet.</p>'}</div>`;
   if (G.tab === "new")
-    body = `<form class="card box" id="nf" style="max-width:560px"><h3>Send a new letter</h3><p class="mut small" style="margin-top:0">Your guest will enter and verify their own email. Share this link privately. The first person to verify it claims the invitation.</p><label for="nn">Guest's full name</label><input id="nn" maxlength="80" required><div class="row" style="margin-top:16px"><span>Grown-ups allowed</span><div class="stepper"><button type="button" data-na="-1" aria-label="Fewer">−</button><output id="na">2</output><button type="button" data-na="1" aria-label="More">+</button></div></div><div class="row" style="margin-top:10px"><span>Little fairies allowed</span><div class="stepper"><button type="button" data-nk="-1" aria-label="Fewer">−</button><output id="nk">2</output><button type="button" data-nk="1" aria-label="More">+</button></div></div><button class="btn" style="width:100%;margin-top:18px">Create the letter</button><div id="nout"></div></form>`;
+    body = `<form class="card box" id="nf" style="max-width:560px"><h3>Send a new letter</h3><p class="mut small" style="margin-top:0">Share the invitation link privately with your guest.</p>
+<label for="nn">Guest's full name</label><input id="nn" maxlength="80" required>
+<label class="email-toggle"><span>I have the guest’s email</span><input type="checkbox" role="switch" id="has-email" aria-controls="family-email-field" aria-describedby="email-hint" checked></label>
+<p class="mut small" id="email-hint" aria-live="polite"></p>
+<div class="email-field" id="family-email-field"><div><label for="family-email">Guest’s email address</label>
+<input id="family-email" type="email" maxlength="254" placeholder="guest@example.com" autocomplete="off" autocapitalize="none" spellcheck="false" required></div></div>
+<div class="row" style="margin-top:16px"><span>Grown-ups allowed</span><div class="stepper"><button type="button" data-na="-1" aria-label="Fewer">−</button><output id="na">2</output><button type="button" data-na="1" aria-label="More">+</button></div></div><div class="row" style="margin-top:10px"><span>Little fairies allowed</span><div class="stepper"><button type="button" data-nk="-1" aria-label="Fewer">−</button><output id="nk">2</output><button type="button" data-nk="1" aria-label="More">+</button></div></div><button class="btn" style="width:100%;margin-top:18px">Create the letter</button><div id="nout"></div></form>`;
   if (G.tab === "wishes")
     body = `<div class="card box"><h3>The Wishing Well</h3>${S.wishes.map((w) => `<div class="wish"><p>“${esc(w.w)}”</p><span class="mut small">${esc(w.n)}</span></div>`).join("") || '<p class="mut">No wishes yet.</p>'}</div>`;
   if (G.tab === "msgs")
@@ -1206,6 +1217,20 @@ function family() {
     };
   const nf = $("#nf");
   if (nf) {
+    const hasEmail = $("#has-email"),
+      email = $("#family-email");
+    function updateEmailField() {
+      const enabled = hasEmail.checked;
+      email.disabled = !enabled;
+      email.required = enabled;
+      if (!enabled) email.value = "";
+      $("#family-email-field").hidden = !enabled;
+      $("#email-hint").textContent = enabled
+        ? "Only this address will receive the verification code."
+        : "Your guest enters their own email. The first person to verify claims the invitation.";
+    }
+    hasEmail.onchange = updateEmailField;
+    updateEmailField();
     let a = 2,
       k = 2;
     nf.querySelectorAll("[data-na]").forEach(
@@ -1228,12 +1253,18 @@ function family() {
       run(nf.querySelector("button.btn"), async () => {
         const { guest: g } = await api("create", {
           name: $("#nn").value.trim(),
+          ...(hasEmail.checked && {
+            emailAssigned: true,
+            email: email.value.trim(),
+          }),
           allowA: a,
           allowK: k,
         });
         S.guests.push(g);
         nf.reset();
         if (!$("#nout")) return;
+        updateEmailField();
+        a = k = 2;
         $("#nout").innerHTML =
           `<div class="msg" style="margin-top:14px">${esc(invitationText(g))}</div><div class="row"><button type="button" class="btn ghost" id="nc">Copy letter</button><button type="button" class="btn" id="nl">Copy link</button></div>`;
         $("#nc").onclick = (e) => copy(invitationText(g), e.target);

@@ -238,6 +238,7 @@ export function makeHandler(
               name: b.name,
               phone: b.phone,
               email: b.email,
+              emailAssigned: b.emailAssigned === true,
               allowA: b.allowA,
               allowK: b.allowK,
             }),

@@ -111,6 +111,7 @@ function visible(g, role) {
   if (role === "family")
     Object.assign(data, {
       code: g.code,
+      emailAssigned: !!g.emailAssigned,
       openedAt: g.openedAt || null,
       verifiedAt: g.verifiedAt || null,
       verifiedVia: g.verifiedVia || (g.device ? "whatsapp" : null),
@@ -187,6 +188,13 @@ function transition(list, events, input, now, limit) {
   }
   if (action === "create") {
     const name = line(input.name, 80);
+    // Only new letters explicitly created with a fixed email use this restriction.
+    const emailAssigned = input.emailAssigned === true;
+    if (
+      emailAssigned &&
+      (!normalEmail(input.email) || input.phone !== undefined)
+    )
+      issue("Enter the guest's email address.");
     const guestManaged = input.email === undefined && input.phone === undefined;
     const { phone, email } = guestManaged
       ? { phone: "", email: "" }
@@ -199,6 +207,7 @@ function transition(list, events, input, now, limit) {
       phone,
       email,
       guestManaged,
+      emailAssigned,
       allowA: integer(input.allowA, 1, 6),
       allowK: integer(input.allowK, 0, 6),
       code,
@@ -232,6 +241,8 @@ function transition(list, events, input, now, limit) {
     if (!g) issue("Guest not found.", 404);
     if (g.version !== input.version)
       issue("This guest changed. Please refresh.", 409);
+    if (g.emailAssigned)
+      issue("This invitation already has a designated email address.", 403);
     if (g.guestManaged)
       issue("Only the guest can verify their email address.", 403);
     const { phone, email } = contacts(input, g);
@@ -410,7 +421,8 @@ function transition(list, events, input, now, limit) {
   if (action === "open") {
     if (g.device) return { data: self() };
     const data = { guest: { name: g.name, methods, device: false, status: 0 } };
-    data.guest.canEnterEmail = !!input.channels?.email;
+    data.guest.emailAssigned = !!g.emailAssigned;
+    data.guest.canEnterEmail = !!input.channels?.email && !g.emailAssigned;
     if (ch && methods[ch.channel] && ch.end > now)
       data.pending = progress(ch, now);
     if (current) data.cooldowns = remaining(current, now);
@@ -430,6 +442,11 @@ function transition(list, events, input, now, limit) {
     });
     if (action === "send") {
       // Lock the recipient into this challenge. Only a fresh request may change it.
+      if (
+        g.emailAssigned &&
+        (input.guestEmail !== undefined || input.channel !== "email")
+      )
+        issue("Please use the email address on this invitation.", 403);
       let guestEmail;
       if (input.guestEmail !== undefined) {
         if (input.channel !== "email" || !input.channels?.email)

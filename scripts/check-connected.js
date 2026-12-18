@@ -80,7 +80,10 @@ globalThis.fetch = async (url, opts) => {
     out.push({ key: opts.headers["Idempotency-Key"], ...b });
     return Response.json({ id: "notice" + out.length });
   }
-  assert.equal(b.to[0], "owner@example.org");
+  assert.equal(
+    b.to[0],
+    em === 0 ? "owner@example.org" : "assigned@example.org",
+  );
   otp = b.text.match(/\b\d{4}\b/)[0];
   return Response.json({ id: "mail" + ++em });
 };
@@ -200,6 +203,24 @@ try {
     JSON.stringify((await db.query("select snapshot from fp_event")).rows),
     /pendingOtp|digest|challenge|messageId/,
   );
+  const assigned = await call("create", {
+    name: "Assigned Guest",
+    emailAssigned: true,
+    email: "assigned@example.org",
+    allowA: 1,
+    allowK: 0,
+  });
+  const fixed = { code: assigned.guest.code, channel: "email" };
+  assert.equal((await call("open", fixed)).guest.emailAssigned, true);
+  await call("send", { ...fixed, email: "other@example.org" }, 403);
+  const challenge = await call("send", fixed, 202);
+  assert.equal(challenge.address, "as***@example.org");
+  const claimed = await call("verify", {
+    code: fixed.code,
+    cid: challenge.cid,
+    otp,
+  });
+  assert.ok(claimed.success);
   console.log(
     "Offline connected test OK",
     out.map((m) => m.subject),
