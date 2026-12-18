@@ -336,17 +336,23 @@ export function makeHandler(
       );
       if (action === "send") {
         if (
-          ["email", "phone", "destination", "to", "whatsapp"].some((k) =>
+          ["phone", "destination", "to", "whatsapp"].some((k) =>
             Object.hasOwn(b, k),
           )
         )
-          issue("Use the contact registered by the family.", 403);
+          issue("Enter your own email address to request a code.", 403);
+        if (
+          b.email !== undefined &&
+          (b.channel !== "email" || b.resend || b.switchFrom)
+        )
+          issue("Start a new request to change your email address.", 400);
         if (store === postgres) await throttle(env, bucket, "send");
         const cid = random();
         const target = await db({
           ...base,
           action,
           channel: b.channel,
+          guestEmail: b.email,
           resend: b.resend,
           switchFrom: b.switchFrom,
           addressKey: (channel, value) =>

@@ -1,5 +1,5 @@
 import { matches } from "./otp.js";
-import { contacts, masked } from "./contact.js";
+import { contacts, masked, normalEmail } from "./contact.js";
 // Commands run against one locked guest, or a read snapshot of the dashboard.
 const FAIRIES = [
   "Bluebell",
@@ -186,8 +186,11 @@ function transition(list, events, input, now, limit) {
     };
   }
   if (action === "create") {
-    const name = line(input.name, 80),
-      { phone, email } = contacts(input);
+    const name = line(input.name, 80);
+    const guestManaged = input.email === undefined && input.phone === undefined;
+    const { phone, email } = guestManaged
+      ? { phone: "", email: "" }
+      : contacts(input);
     checkDuplicates(list, phone, email);
     g = {
       id,
@@ -195,6 +198,7 @@ function transition(list, events, input, now, limit) {
       name,
       phone,
       email,
+      guestManaged,
       allowA: integer(input.allowA, 1, 6),
       allowK: integer(input.allowK, 0, 6),
       code,
@@ -228,6 +232,8 @@ function transition(list, events, input, now, limit) {
     if (!g) issue("Guest not found.", 404);
     if (g.version !== input.version)
       issue("This guest changed. Please refresh.", 409);
+    if (g.guestManaged)
+      issue("Only the guest can verify their email address.", 403);
     const { phone, email } = contacts(input, g);
     checkDuplicates(
       list.filter((row) => row.id !== id),
@@ -245,7 +251,11 @@ function transition(list, events, input, now, limit) {
     if (!input.replacement) issue("Please request a new link.", 409);
     delete g.pendingOtp;
     delete g.messageId;
-    delete g.recoveryOnly;
+    // A replacement for a previously claimed email invitation retains its owner.
+    g.recoveryOnly =
+      action === "reset" &&
+      !!g.email &&
+      !!(g.recoveryOnly || g.verifiedVia === "email" || g.rsvp);
     g.code = input.replacement;
     g.device = null;
     delete g.challenge;
@@ -395,9 +405,12 @@ function transition(list, events, input, now, limit) {
   const methods = masked(g);
   for (const channel of Object.keys(methods))
     if (!input.channels?.[channel]) delete methods[channel];
+  // Only the requesting browser may resume an unverified address.
+  if (ch?.guestEmail && input.channels?.email) methods.email = ch.address;
   if (action === "open") {
     if (g.device) return { data: self() };
     const data = { guest: { name: g.name, methods, device: false, status: 0 } };
+    data.guest.canEnterEmail = !!input.channels?.email;
     if (ch && methods[ch.channel] && ch.end > now)
       data.pending = progress(ch, now);
     if (current) data.cooldowns = remaining(current, now);
@@ -411,11 +424,33 @@ function transition(list, events, input, now, limit) {
       ...progress(c, now),
       id: g.id,
       first: g.name.split(/\s+/)[0],
-      destination: g[field(c.channel)],
+      destination: c.guestEmail || g[field(c.channel)],
       end: c.end,
       expiresIn: (c.end - c.requestedAt) / 1000,
     });
     if (action === "send") {
+      // Lock the recipient into this challenge. Only a fresh request may change it.
+      let guestEmail;
+      if (input.guestEmail !== undefined) {
+        if (input.channel !== "email" || !input.channels?.email)
+          issue(
+            "Email verification is unavailable. Please contact the family.",
+            403,
+          );
+        guestEmail = normalEmail(input.guestEmail);
+        if (!guestEmail) issue("Please enter your email address.");
+        if (g.recoveryOnly && guestEmail !== g.email)
+          issue("Use the email address you verified for this invitation.", 403);
+        methods.email = masked({ email: guestEmail }).email;
+      } else if (input.resend) {
+        guestEmail = ch?.guestEmail;
+      } else if (
+        (!input.channel || input.channel === "email") &&
+        (g.guestManaged || ch?.guestEmail) &&
+        !g.recoveryOnly
+      ) {
+        issue("Please enter your email address.");
+      }
       const available = Object.keys(methods);
       const channel =
         input.channel || (available.length === 1 ? available[0] : "");
@@ -436,7 +471,7 @@ function transition(list, events, input, now, limit) {
       if ((current?.cooldowns[channel] || 0) > now)
         issue("Please wait before sending another code.", 429);
       limit("send:" + input.bucket, 30, 600);
-      const key = input.addressKey(channel, g[field(channel)]);
+      const key = input.addressKey(channel, guestEmail || g[field(channel)]);
       // Keep the email promise consistent across the API, Redis and the inbox.
       const ttl = channel === "email" ? 600000 : input.ttl;
       const cooldown = channel === "email" ? 60000 : input.cooldown;
@@ -456,6 +491,7 @@ function transition(list, events, input, now, limit) {
         device,
         channel,
         address: methods[channel],
+        ...(guestEmail && { guestEmail }),
         requestedAt: now,
         end: now + ttl,
         attempts: 0,
@@ -509,6 +545,16 @@ function transition(list, events, input, now, limit) {
         "Incorrect verification code for " + g.name,
         true,
       );
+    }
+    if (ch.guestEmail) {
+      // PostgreSQL also enforces uniqueness across concurrent guest transactions.
+      checkDuplicates(
+        list.filter((other) => other.id !== g.id),
+        "",
+        ch.guestEmail,
+      );
+      g.email = ch.guestEmail;
+      g.guestManaged = true;
     }
     delete g.pendingOtp;
     g.verifiedAt = now;

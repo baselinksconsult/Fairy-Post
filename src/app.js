@@ -85,10 +85,7 @@ async function api(action, body = {}) {
   if (EMAIL_ONLY && action === "open") {
     // Ignore older challenges from other channels, including after refresh.
     if (data.pending && data.pending.channel !== "email") delete data.pending;
-    if (data.guest?.methods) {
-      const { email } = data.guest.methods;
-      data.guest.methods = email ? { email } : {};
-    }
+    if (data.guest && !data.guest.device) data.guest.methods = {};
   }
   if (!response.ok)
     throw Object.assign(new Error(displayError(data.error)), {
@@ -101,15 +98,13 @@ function displayError(message) {
   switch (message) {
     case "A guest already has this number or email address.":
     case "That contact or invitation already exists.":
-      return "This email address is already registered.";
-    case "Please change at least one contact.":
-      return "Please enter a different email address.";
+      return "This email is already in use. Choose a different email or contact the family.";
     case "Please choose an available verification method or contact the family.":
       return "Email verification is unavailable. Please contact the family.";
     case "Please verify your WhatsApp number or email address first.":
       return "Please verify your email address first.";
     case "Add a WhatsApp number or an email address.":
-      return "Please enter the guest’s email address.";
+      return "Please enter your email address.";
     default:
       return message;
   }
@@ -183,7 +178,6 @@ async function loadStaff(role, force = false) {
       (!changed ||
         ["new", "msgs"].includes(G.tab) ||
         $('#family-menu[aria-expanded="true"]') ||
-        $("#editContact") ||
         $("#tt")?.value ||
         $("#tt") === document.activeElement)
     )
@@ -290,10 +284,14 @@ function chooseMethod(g, preferred = "") {
   clearInterval(resendTimer);
   clearTimeout(deliveryTimer);
   G.step = "methods";
-  const methods = Object.keys(g.methods);
+  const methods = EMAIL_ONLY
+    ? g.canEnterEmail
+      ? ["email"]
+      : []
+    : Object.keys(g.methods);
   if (!methods.length) {
     box.innerHTML = EMAIL_ONLY
-      ? '<div class="card panel verification"><p class="kicker">THE FAIRY POST</p><h2>Verification unavailable</h2><p class="mut">We can’t send a code for this invitation. Please contact the family to check your registered email address.</p></div>'
+      ? '<div class="card panel verification"><p class="kicker">THE FAIRY POST</p><h2>Verification unavailable</h2><p class="mut">Email verification is unavailable. Please contact the family.</p></div>'
       : '<div class="card panel verification"><h2>Verification unavailable</h2><p class="mut">Please contact the family to check the registered contact for this invitation.</p></div>';
     return;
   }
@@ -303,8 +301,9 @@ function chooseMethod(g, preferred = "") {
  ${
    EMAIL_ONLY
      ? `<h2>Verify your email address</h2>
- <p class="mut">We’ll send a four-digit code to the email address on your invitation.</p>
- <p class="email-address"><svg aria-hidden="true" viewBox="0 0 24 24">${icons.email}</svg><strong>${esc(g.methods.email)}</strong></p>`
+ <p class="mut">Enter your email and we’ll send you a four-digit code to open your invitation.</p>
+ <label for="guest-email" style="text-align:left">Your email address</label>
+ <input id="guest-email" name="email" type="email" maxlength="254" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="you@example.com" required>`
      : ` <h2>How should we send your code?</h2>
  <p class="mut">Choose where you'd like to receive your four-digit verification code.</p>
  ${methods.map((key) => `<label class="method"><input type="radio" name="method" value="${key}" required ${selected === key ? "checked" : ""}><svg aria-hidden="true" viewBox="0 0 24 24">${icons[key]}</svg><span><b>${titles[key]}</b><span>Send a code to</span><strong>${esc(g.methods[key])}</strong></span></label>`).join("")}`
@@ -336,13 +335,14 @@ function chooseMethod(g, preferred = "") {
     };
   $("#choice").onsubmit = (e) => {
     e.preventDefault();
-    if (selected && !btn.disabled) sendOtp(selected);
+    if (selected && !btn.disabled)
+      sendOtp(selected, undefined, $("#guest-email")?.value.trim());
   };
 
   paint();
   resendTimer = setInterval(paint, 500);
 }
-async function sendOtp(channel, resend) {
+async function sendOtp(channel, resend, email) {
   if (sending || verifying || waitForCode(channel)) return;
   sending = true;
   const form = box.querySelector("form");
@@ -351,6 +351,7 @@ async function sendOtp(channel, resend) {
     const data = await api("send", {
       code: currentCode,
       channel: EMAIL_ONLY ? "email" : channel,
+      email,
       resend,
     });
     if (data.locked) return showLetter(data);
@@ -435,7 +436,7 @@ function enterCode(g) {
  <p id="delivery" class="mut" role="status">${status[state]}</p>
  ${EMAIL_ONLY && sent ? '<p class="small mut">Check your inbox or spam folder.</p>' : ""}
  ${sent ? `<div class="otp" id="otp"><div class="cells" aria-hidden="true"><span></span><span></span><span></span><span></span></div><input aria-label="Four-digit verification code" id="digits" name="verification" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" enterkeyhint="done"></div><div id="feedback" role="status" class="small"></div><p class="small mut">Didn’t receive the code?</p>` : ""}
- ${EMAIL_ONLY ? "" : '<button class="back" type="button" id="correct">Back to verification methods</button>'}
+ <button class="back" type="button" id="correct">${EMAIL_ONLY ? "Change email address" : "Back to verification methods"}</button>
  <button class="back" type="button" id="again">Resend code</button>
  ${other ? `<button class="btn ghost" id="switch" type="button">Send via ${other === "email" ? "email" : "WhatsApp"} instead</button>` : ""}
  <p class="mut small">Your invitation is personal and protected.</p></form>`;
@@ -458,7 +459,10 @@ function enterCode(g) {
   }
   if ($("#correct"))
     $("#correct").onclick = () => {
-      if (!verifying && !sending) chooseMethod(g, channel);
+      if (!verifying && !sending) {
+        chooseMethod(g, channel);
+        $("#guest-email")?.focus();
+      }
     };
   retry.onclick = () => sendOtp(channel, letter.pending.cid);
   if (swap) swap.onclick = () => sendOtp(other);
@@ -1026,13 +1030,12 @@ function guestRow(g) {
    ${r.notes ? `<div><span class="food">${esc(r.notes)}</span></div>` : ""}
    ${g.status === 3 ? `<div class="small">Arrived · ${attendees(g.inA, g.inK.length)} at ${hm(g.at)}</div>` : ""}`
     : "";
-  return `<div class="li"><div><b>${String(g.no).padStart(2, "0")}</b> · ${esc(g.name)} <span class="mut small">${esc(EMAIL_ONLY ? g.methods.email || "Email needed" : Object.values(g.methods).join(" · ") || "Add a verification contact")} · up to ${g.allowA}+${g.allowK}</span>
+  return `<div class="li"><div><b>${String(g.no).padStart(2, "0")}</b> · ${esc(g.name)} <span class="mut small">${g.device && g.verifiedVia === "email" && g.methods.email ? esc(g.methods.email) + " · " : ""} up to ${g.allowA}+${g.allowK}</span>
  <div class="small mut">${g.openedAt || g.device ? "Invitation opened" : "Invitation created"} · ${g.device ? (EMAIL_ONLY && g.verifiedVia !== "email" ? "Verified" : "Verified via " + titles[g.verifiedVia]) + (g.verifiedAt ? " · " + new Date(g.verifiedAt).toLocaleString() : "") : "Unverified"} · ${g.rsvp ? (g.rsvp.coming ? "RSVP confirmed" : "Declined") : "Awaiting RSVP"}</div>
  ${delivery ? `<div class="small ${g.delivery === "failed" ? "flag" : "mut"}">${delivery} · ${titles[g.channel]} · ${new Date(g.requestedAt).toLocaleString()}</div>` : ""}
  ${(!EMAIL_ONLY || g.channel === "email") && g.failedAt && g.delivery !== "failed" ? `<div class="small mut">Last delivery failure · ${new Date(g.failedAt).toLocaleString()}</div>` : ""}${g.notification ? `<div class="small mut">Organiser email · ${esc(g.notification)}</div>` : ""}${details}</div>
    <div class="row"><span class="st s${r && !r.coming ? "x" : g.status}">${badge}</span>
-   ${g.device && (!EMAIL_ONLY || g.methods.email) ? `<button class="btn ghost" data-unlock="${g.id}">Reset access</button>` : ""}
-   <button class="btn ghost" data-edit="${g.id}">${EMAIL_ONLY ? (g.methods.email ? "Edit email" : "Add email") : "Edit contacts"}</button>
+   ${g.device ? `<button class="btn ghost" data-unlock="${g.id}">Reset access</button>` : ""}
    <button class="btn ghost" data-link="${g.id}">Copy link</button>
    <button class="btn ghost" data-copy="${g.id}">Copy letter</button></div></div>`;
 }
@@ -1099,7 +1102,7 @@ function family() {
   if (G.tab === "guests")
     body = `<div class="card box"><h3>Guest list</h3>${S.guests.map(guestRow).join("") || '<p class="mut">No letters yet.</p>'}</div>`;
   if (G.tab === "new")
-    body = `<form class="card box" id="nf" style="max-width:560px"><h3>Send a new letter</h3><p class="mut small" style="margin-top:0">${EMAIL_ONLY ? "Use the guest’s email address for verification." : "Enter at least one contact for verification."} Send the link privately.</p><label for="nn">Guest's full name</label><input id="nn" maxlength="80" required>${EMAIL_ONLY ? "" : `<label for="np">WhatsApp number</label><input id="np" type="tel" maxlength="40" placeholder="Nigerian number or +country code" autocomplete="off">`}<label for="ne">Email address</label><input id="ne" type="email" ${EMAIL_ONLY ? "required" : ""} maxlength="254" autocapitalize="none" autocomplete="off" placeholder="Guest’s email address"><div class="row" style="margin-top:16px"><span>Grown-ups allowed</span><div class="stepper"><button type="button" data-na="-1" aria-label="Fewer">−</button><output id="na">2</output><button type="button" data-na="1" aria-label="More">+</button></div></div><div class="row" style="margin-top:10px"><span>Little fairies allowed</span><div class="stepper"><button type="button" data-nk="-1" aria-label="Fewer">−</button><output id="nk">2</output><button type="button" data-nk="1" aria-label="More">+</button></div></div><button class="btn" style="width:100%;margin-top:18px">Create the letter</button><div id="nout"></div></form>`;
+    body = `<form class="card box" id="nf" style="max-width:560px"><h3>Send a new letter</h3><p class="mut small" style="margin-top:0">Your guest will enter and verify their own email. Share this link privately. The first person to verify it claims the invitation.</p><label for="nn">Guest's full name</label><input id="nn" maxlength="80" required><div class="row" style="margin-top:16px"><span>Grown-ups allowed</span><div class="stepper"><button type="button" data-na="-1" aria-label="Fewer">−</button><output id="na">2</output><button type="button" data-na="1" aria-label="More">+</button></div></div><div class="row" style="margin-top:10px"><span>Little fairies allowed</span><div class="stepper"><button type="button" data-nk="-1" aria-label="Fewer">−</button><output id="nk">2</output><button type="button" data-nk="1" aria-label="More">+</button></div></div><button class="btn" style="width:100%;margin-top:18px">Create the letter</button><div id="nout"></div></form>`;
   if (G.tab === "wishes")
     body = `<div class="card box"><h3>The Wishing Well</h3>${S.wishes.map((w) => `<div class="wish"><p>“${esc(w.w)}”</p><span class="mut small">${esc(w.n)}</span></div>`).join("") || '<p class="mut">No wishes yet.</p>'}</div>`;
   if (G.tab === "msgs")
@@ -1175,50 +1178,6 @@ function family() {
       }),
   );
 
-  fb.querySelectorAll("[data-edit]").forEach(
-    (button) =>
-      (button.onclick = () => {
-        $("#editContact")?.remove();
-        const g = S.guests.find((row) => row.id === button.dataset.edit);
-        const form = document.createElement("form");
-        form.id = "editContact";
-        form.className = "panel card";
-        const keys = EMAIL_ONLY ? ["email"] : ["whatsapp", "email"];
-        form.innerHTML = `<h3>${EMAIL_ONLY ? "Email address for" : "Update contacts for"} ${esc(g.name)}</h3><p class="small mut">${EMAIL_ONLY ? "Enter the guest’s new email address." : "Leave a field blank to keep its current value."} Saving cancels the old link. Send the guest the new link to verify again. Their RSVP stays saved.</p>
-   ${keys.map((key) => `<label for="edit-${key}">${titles[key]} · ${esc(g.methods[key] || "Not added")}</label><input id="edit-${key}" type="${key === "email" ? "email" : "tel"}" maxlength="${key === "email" ? 254 : 40}" autocomplete="off" ${EMAIL_ONLY ? 'required autocapitalize="none"' : ""}>${!EMAIL_ONLY && g.methods[key] ? `<label class="remove"><input type="checkbox" id="remove-${key}"> Remove ${titles[key]}</label>` : ""}`).join("")}
-   <div class="row" style="margin-top:16px"><button type="button" class="back">Cancel</button><button class="btn">${EMAIL_ONLY ? "Save email" : "Save contacts"}</button></div>`;
-        button.closest(".li").after(form);
-        form.querySelector(".back").onclick = () => form.remove();
-        for (const key of keys) {
-          const remove = $("#remove-" + key);
-          if (remove)
-            remove.onchange = () =>
-              ($("#edit-" + key).disabled = remove.checked);
-        }
-        const field = (key) =>
-          $("#remove-" + key)?.checked
-            ? ""
-            : $("#edit-" + key).value.trim() || undefined;
-        form.onsubmit = (e) => {
-          e.preventDefault();
-          run(form.querySelector(".btn"), async () => {
-            await api("contact", {
-              id: g.id,
-              version: g.version,
-              // Omit hidden fields. An empty value would erase a saved contact.
-              ...Object.fromEntries(keys.map((key) => [key, field(key)])),
-            });
-            await loadStaff("family", true);
-            notice(
-              EMAIL_ONLY
-                ? "Email saved. Copy and send the new link."
-                : "Contacts saved. Copy and send the new link.",
-            );
-          });
-        };
-        form.scrollIntoView({ block: "nearest" });
-      }),
-  );
   fb.querySelectorAll("[data-unlock]").forEach(
     (b) =>
       (b.onclick = () =>
@@ -1266,17 +1225,9 @@ function family() {
 
     nf.onsubmit = (e) => {
       e.preventDefault();
-      if (!EMAIL_ONLY && !$("#np").value.trim() && !$("#ne").value.trim()) {
-        notice("Add a WhatsApp number or an email address.");
-        $("#np").focus();
-        return;
-      }
       run(nf.querySelector("button.btn"), async () => {
         const { guest: g } = await api("create", {
           name: $("#nn").value.trim(),
-          ...(!EMAIL_ONLY && { phone: $("#np").value.trim() }),
-          email: $("#ne").value.trim(),
-
           allowA: a,
           allowK: k,
         });

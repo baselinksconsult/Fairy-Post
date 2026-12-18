@@ -27,7 +27,7 @@ function normalPhone(value) {
     invalid("Please check the WhatsApp number and country code.");
   return phone.number;
 }
-function normalEmail(value) {
+export function normalEmail(value) {
   if (typeof value !== "string" || /[\r\n]/.test(value))
     invalid("Please check the email address.");
   const email = value.trim().toLowerCase();

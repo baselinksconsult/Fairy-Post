@@ -80,6 +80,7 @@ globalThis.fetch = async (url, opts) => {
     out.push({ key: opts.headers["Idempotency-Key"], ...b });
     return Response.json({ id: "notice" + out.length });
   }
+  assert.equal(b.to[0], "owner@example.org");
   otp = b.text.match(/\b\d{4}\b/)[0];
   return Response.json({ id: "mail" + ++em });
 };
@@ -140,11 +141,27 @@ try {
     message: "email:mail1",
     status: "delivered",
   });
-  const second = await call("send", { code, channel: "email" }, 202);
+  const second = await call(
+    "send",
+    { code, channel: "email", email: "owner@example.org" },
+    202,
+  );
+  assert.equal(
+    (await call("open", { code })).pending.address,
+    "ow***@example.org",
+  );
+  assert.equal(
+    (await call("family")).guests[0].methods.email,
+    "gu***@example.org",
+  );
   await reconcile(pool);
   assert.equal((await call("family")).guests[0].receipt, "delivered");
   const result = await call("verify", { code, cid: second.cid, otp });
   assert.ok(result.success);
+  assert.equal(
+    (await call("family")).guests[0].methods.email,
+    "ow***@example.org",
+  );
   const payload = {
     code,
     version: 1,

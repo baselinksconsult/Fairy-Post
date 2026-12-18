@@ -116,14 +116,17 @@ async function setup(t) {
       guest: { code },
     } = await staff("create", {
       name: "<Test> Family " + i,
-      email,
       allowA: 2,
       allowK: 1,
     });
     const call = browser(handler);
     await call("open", { code });
     const send = async (resend, status) =>
-      call("send", { code, channel: "email", resend }, status);
+      call(
+        "send",
+        { code, channel: "email", resend, email: resend ? undefined : email },
+        status,
+      );
     const verify = async (cid, status, otp = mail.get(cid).code) =>
       call("verify", { code, cid, otp }, status);
     return { email, send, verify };
@@ -237,4 +240,77 @@ test("Guest opening does not depend on venue, staff, Google or OTP delivery sett
     await expired("open", { code: randomBytes(18).toString("hex") }),
     { locked: true },
   );
+});
+
+test("Unclaimed letters accept the guest's own email and bind only after verification", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const env = fixture(),
+    sent = [];
+  const handler = makeHandler(env, localStore(), {
+    terminal: (target, otp) => sent.push({ ...target, otp }),
+  });
+  const family = browser(handler),
+    guest = browser(handler),
+    other = browser(handler);
+  await family("login", { role: "family", key: env.FAMILY_KEY });
+  const {
+    guest: { code, id },
+  } = await family("create", {
+    name: "Guest",
+    allowA: 2,
+    allowK: 0,
+    email: "saved@example.org",
+    phone: "08030001234",
+  });
+  const before = (await family("family")).guests[0].methods;
+  assert.equal((await guest("open", { code })).guest.canEnterEmail, true);
+  const request = { code, channel: "email" };
+  await guest("send", { ...request, email: "bad" }, 400);
+  const first = await guest("send", {
+    ...request,
+    email: " Typo@Example.org ",
+  });
+  assert.equal(sent[0].destination, "typo@example.org");
+  assert.equal(
+    (await guest("open", { code })).pending.address,
+    "ty***@example.org",
+  );
+  assert.equal((await other("open", { code })).pending, undefined);
+  assert.deepEqual((await family("family")).guests[0].methods, before);
+  const own = { ...request, email: "own@example.org" };
+  await guest("send", { ...own, resend: first.cid }, 400);
+  await guest("send", own, 429);
+  t.mock.timers.tick(60000);
+  const second = await guest("send", own);
+  assert.equal(sent[1].destination, own.email);
+  await guest("verify", { code, cid: first.cid, otp: sent[0].otp }, 403);
+  const proof = { code, cid: second.cid, otp: sent[1].otp };
+  await other("verify", proof, 403);
+  const claimed = await guest("verify", proof);
+  assert.ok(claimed.guest.device);
+  assert.deepEqual(claimed.guest.methods, {
+    ...before,
+    email: "ow***@example.org",
+  });
+  assert.equal((await other("open", { code })).locked, true);
+  await other("send", own, 403);
+  await guest("verify", proof, 409);
+  const row = (await family("family")).guests[0];
+  await family(
+    "contact",
+    { id, version: row.version, email: "changed@example.org" },
+    403,
+  );
+  const replacement = (await family("reset", { id })).guest.code;
+  assert.equal((await guest("open", { code })).locked, true);
+  await other("open", { code: replacement });
+  await other(
+    "send",
+    { ...request, code: replacement, email: "changed@example.org" },
+    403,
+  );
+  await other("send", { ...own, code: replacement }, 429);
+  t.mock.timers.tick(60000);
+  await other("send", { ...own, code: replacement });
+  assert.equal(sent[2].destination, own.email);
 });
