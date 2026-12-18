@@ -13,10 +13,6 @@ const env = {
   OTP_HASH_SECRET: "y".repeat(40),
   FAMILY_KEY: "123456789012",
   GATE_PIN: "123456",
-  BRIDGE_SECRET: "s".repeat(40),
-  GOOGLE_SCRIPT_URL: "https://script.google.com/macros/s/test/exec",
-  VENUE_ADDRESS: "Private",
-  VENUE_MAP: "https://example.org",
   INVITE_EXPIRES_AT: "2040-01-01T00:00:00Z",
   META_WHATSAPP_ACCESS_TOKEN: "fake",
   META_GRAPH_API_VERSION: "v25.0",
@@ -122,7 +118,9 @@ try {
     allowA: 2,
     allowK: 1,
   });
-  await call("open", { code });
+  const letter = await call("open", { code });
+  assert.equal(letter.guest.methods.email, "gu***@example.org");
+  assert.equal(letter.venue, undefined);
   const first = await call("send", { code, channel: "whatsapp" }, 202);
   assert.equal((await call("open", { code })).pending.state, "sent");
   const receipt = {
@@ -157,6 +155,8 @@ try {
   };
   const y = await call("rsvp", payload);
   assert.ok(y.ticket);
+  assert.equal(y.venue, "");
+  assert.equal(y.map, "");
   await call("rsvp", payload, 409);
   await call("rsvp", { ...payload, adults: 2, version: 2 });
   await call("rsvp", { ...payload, coming: false, version: 3 });

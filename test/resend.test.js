@@ -18,8 +18,6 @@ function fixture() {
     UPSTASH_REDIS_REST_URL: "https://example.upstash.io",
     UPSTASH_REDIS_REST_TOKEN: secret(),
     GOOGLE_SCRIPT_URL: "https://script.google.com/macros/s/example/exec",
-    VENUE_ADDRESS: "Test",
-    VENUE_MAP: "https://example.org",
     INVITE_EXPIRES_AT: new Date(Date.now() + 86400000).toISOString(),
     RESEND_API_KEY: secret(),
     EMAIL_FROM_NAME: "Test Post",
@@ -204,4 +202,39 @@ test("The production handler rejects test delivery and requires Resend acceptanc
     /Invalid mail response/,
   );
   assert.equal(responses.length, 0);
+});
+
+test("Guest opening does not depend on venue, staff, Google or OTP delivery settings", async () => {
+  const { SESSION_SECRET, DATABASE_URL, INVITE_EXPIRES_AT } = fixture();
+  const core = { SESSION_SECRET, DATABASE_URL, INVITE_EXPIRES_AT };
+  const open = { code: "invalid" };
+  // Invalid tokens can be checked without connecting to a database.
+  const request = browser(makeHandler(core));
+  assert.deepEqual(await request("open", open), { locked: true });
+  for (const field of Object.keys(core)) {
+    const broken = browser(makeHandler({ ...core, [field]: "" }));
+    await broken("open", open, 503);
+  }
+  for (const action of ["send", "verify"]) {
+    await request(action, open, 503);
+    await request(action, { ...open, role: "family" }, 503);
+    for (const field of [
+      "OTP_HASH_SECRET",
+      "UPSTASH_REDIS_REST_TOKEN",
+      "UPSTASH_REDIS_REST_URL",
+    ]) {
+      const broken = browser(makeHandler({ ...fixture(), [field]: "" }));
+      await broken(action, { ...open, role: "family" }, 503);
+    }
+  }
+  const expired = browser(
+    makeHandler({
+      ...core,
+      INVITE_EXPIRES_AT: new Date(Date.now() - 1000).toISOString(),
+    }),
+  );
+  assert.deepEqual(
+    await expired("open", { code: randomBytes(18).toString("hex") }),
+    { locked: true },
+  );
 });

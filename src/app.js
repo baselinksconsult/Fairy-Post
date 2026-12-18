@@ -643,7 +643,7 @@ async function pass() {
  <div class="qr" id="qr"></div><div class="timer"><i id="tb" style="width:100%"></i></div><p class="mut small" style="margin:8px 0 0">Live pass · changes every 20 seconds · works once at the gate</p>
  ${g.rsvp.kids.length ? `<div class="chips" style="margin-top:14px">${g.rsvp.kids.map((k) => `<span class="chip">${esc(k.n)} · ${esc(k.f)}</span>`).join("")}</div><p class="mut small">Every little fairy has a fairy name. Show this pass at the Wings Wall to collect a pair of wings.</p>` : ""}
  ${g.status === 3 ? `<p class="chip" style="display:inline-block;background:var(--okbg);color:var(--ok)">Checked in at ${hm(g.at)}</p>` : ""}</div>
- <div class="card panel"><b>Find the gate</b><p class="mut" style="margin:6px 0 0">${esc(letter.directions)}</p><p class="mut small" style="margin:6px 0 0">${esc(letter.venue)} ${letter.map ? `<a href="${esc(letter.map)}" target="_blank" rel="noopener noreferrer">Open map</a>` : ""}</p></div>
+ <div class="card panel"><b>Find the gate</b><p class="mut" style="margin:6px 0 0">${esc(letter.directions || (letter.venue || letter.map ? "" : "Please contact the family for directions to the venue."))}</p><p class="mut small" style="margin:6px 0 0">${esc(letter.venue)} ${letter.map ? `<a href="${esc(letter.map)}" target="_blank" rel="noopener noreferrer">Open map</a>` : ""}</p></div>
  <div class="row" style="justify-content:center;margin-top:16px"><button class="btn ghost" id="ch">Change my RSVP</button><button class="btn" id="tw">Make a wish</button></div>`;
   $("#ch").onclick = () => {
     G.step = "rsvp";

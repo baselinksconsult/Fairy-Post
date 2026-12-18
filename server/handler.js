@@ -7,7 +7,7 @@ import { throttle, proofKey, digest } from "./otp.js";
 import { drain } from "./notifications.js";
 import { issue } from "./state.js";
 import { eventSettings } from "./event.js";
-import { missingSettings, staffMissingSettings } from "./config.js";
+import { guestMissingSettings, staffMissingSettings } from "./config.js";
 const random = () => randomBytes(18).toString("hex");
 const equal = (left, right) => {
   const a = Buffer.from(String(left)),
@@ -144,8 +144,8 @@ export function makeHandler(
         "late",
       ]);
       const staffAction =
-        role === "family" ||
-        role === "gate" ||
+        (["login", "logout"].includes(action) &&
+          (role === "family" || role === "gate")) ||
         familyActions.has(action) ||
         gateActions.has(action);
       if (store === postgres && staffAction) {
@@ -156,16 +156,15 @@ export function makeHandler(
           });
           issue("Family and gate configuration is incomplete.", 503);
         }
-      } else if (
-        store === postgres &&
-        (Number.isNaN(until) || missingSettings(env, true).length)
-      ) {
-        const missing = missingSettings(env, true);
-        console.error("[fairy-api] configuration_error", { missing });
-        issue(
-          "Letters are temporarily unavailable. Please contact the family.",
-          503,
-        );
+      } else if (store === postgres) {
+        const missing = guestMissingSettings(env, action);
+        if (missing.length) {
+          console.error("[fairy-api] configuration_error", { missing });
+          issue(
+            "Letters are temporarily unavailable. Please contact the family.",
+            503,
+          );
+        }
       }
       const cookies = Object.fromEntries(
         (request.headers.get("cookie") || "")
@@ -446,8 +445,8 @@ export function makeHandler(
         );
         data.ticket = [g.id, g.passVersion, expires, sig].join(".");
         data.directions = directions;
-        data.venue = env.VENUE_ADDRESS || "";
-        data.map = /^https:\/\//i.test(env.VENUE_MAP || "")
+        data.venue = env.VENUE_ADDRESS?.trim() || "";
+        data.map = /^https:\/\/[^\s]+$/i.test(env.VENUE_MAP || "")
           ? env.VENUE_MAP
           : "";
       }

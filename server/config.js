@@ -1,25 +1,36 @@
 // Return names only. Never include the values in a response or build log.
-export function missingSettings(env, persistent = true) {
-  const required = {
+function guestChecks(env, action) {
+  const checks = {
     SESSION_SECRET: env.SESSION_SECRET?.length >= 32,
-    FAMILY_KEY: env.FAMILY_KEY?.length >= 12,
-    GATE_PIN: /^\d{6}$/.test(env.GATE_PIN),
+    DATABASE_URL: env.DATABASE_URL,
+    INVITE_EXPIRES_AT: Date.parse(env.INVITE_EXPIRES_AT),
   };
-  if (persistent)
-    Object.assign(required, {
-      DATABASE_URL: env.DATABASE_URL,
+  if (action === "send" || action === "verify") {
+    Object.assign(checks, {
       UPSTASH_REDIS_REST_URL: env.UPSTASH_REDIS_REST_URL,
       UPSTASH_REDIS_REST_TOKEN: env.UPSTASH_REDIS_REST_TOKEN,
       OTP_HASH_SECRET:
         env.OTP_HASH_SECRET?.length >= 32 &&
         env.OTP_HASH_SECRET !== env.SESSION_SECRET,
-      BRIDGE_SECRET: env.BRIDGE_SECRET?.length >= 32,
-      GOOGLE_SCRIPT_URL: env.GOOGLE_SCRIPT_URL,
-      VENUE_ADDRESS: env.VENUE_ADDRESS?.trim(),
-      VENUE_MAP: /^https:\/\/[^\s]+$/i.test(env.VENUE_MAP || ""),
-      INVITE_EXPIRES_AT: Date.parse(env.INVITE_EXPIRES_AT),
     });
-  return Object.keys(required).filter((name) => !required[name]);
+  }
+  return checks;
+}
+const missing = (checks) => Object.keys(checks).filter((name) => !checks[name]);
+
+export function guestMissingSettings(env, action) {
+  return missing(guestChecks(env, action));
+}
+
+// The deployment checklist also covers staff and sync. Never gate a guest request on it.
+export function missingSettings(env) {
+  return missing({
+    ...guestChecks(env, "send"),
+    FAMILY_KEY: env.FAMILY_KEY?.length >= 12,
+    GATE_PIN: /^\d{6}$/.test(env.GATE_PIN),
+    BRIDGE_SECRET: env.BRIDGE_SECRET?.length >= 32,
+    GOOGLE_SCRIPT_URL: env.GOOGLE_SCRIPT_URL,
+  });
 }
 
 export function missingSenderSettings(env) {
