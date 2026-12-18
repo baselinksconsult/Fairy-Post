@@ -21,16 +21,12 @@ test("Staff login settings do not require Google Sheets or Redis", async () => {
   };
   assert.deepEqual(staffMissingSettings(env, "family", "login"), []);
   assert.deepEqual(
-    staffMissingSettings(
-      { ...env, GATE_PIN: "123456" },
-      "gate",
-      "login",
-    ),
+    staffMissingSettings({ ...env, GATE_PIN: "123456" }, "gate", "login"),
     [],
   );
 });
 
-test("Production build has private entry points, original artwork and no demo assets", () => {
+test("Public story is isolated from private entry points and uses original artwork", () => {
   const cwd = mkdtempSync(join(tmpdir(), "fairy-site-"));
   try {
     for (const dir of [
@@ -45,10 +41,15 @@ test("Production build has private entry points, original artwork and no demo as
     execFileSync(process.execPath, ["scripts/build.js"], { cwd });
     const read = (file) => readFileSync(join(cwd, "dist", file), "utf8");
     const home = read("index.html");
-    assert.match(home, /PRIVATE INVITATION/);
+    assert.match(home, /Every celebration/);
+    assert.match(home, /connect-src 'none'/);
+    assert.match(home, /form-action 'none'/);
+    assert.match(home, /entry\.js/);
+    assert.doesNotMatch(home, /href="\/(?:gate|family)|app\.js|live\.html/);
+    assert.doesNotMatch(read("live.html"), /story\.(js|css)/);
     assert.doesNotMatch(
-      home,
-      /href="\/(?:gate|family)|<nav|<button|<form|app\.js/,
+      read("story.js"),
+      /fetch\s*\(|XMLHttpRequest|sendBeacon|getUserMedia|\/api\/|document\.cookie|sessionStorage|localStorage|FP2\./,
     );
     const pages = readdirSync(join(cwd, "dist"))
       .filter((f) => /\.(html|css|js)$/.test(f))
@@ -90,15 +91,43 @@ test("Production build has private entry points, original artwork and no demo as
 
 test("Private event configuration is validated and kept out of the public build", async () => {
   const { eventSettings } = await import("../server/event.js");
-  const config = { invitation: {name:"Private Name", title:"Private title", occasion:"Private date"}, directions:"Private directions", messages:[["Day", "Private note"]] };
-  assert.deepEqual(eventSettings({FAIRY_EVENT_JSON: JSON.stringify(config)}), config);
+  const config = {
+    invitation: {
+      name: "Private Name",
+      title: "Private title",
+      occasion: "Private date",
+    },
+    directions: "Private directions",
+    messages: [["Day", "Private note"]],
+  };
+  assert.deepEqual(
+    eventSettings({ FAIRY_EVENT_JSON: JSON.stringify(config) }),
+    config,
+  );
   assert.equal(eventSettings({}).directions, "");
-  assert.throws(() => eventSettings({FAIRY_EVENT_JSON:"invalid"}), /FAIRY_EVENT_JSON/);
+  assert.throws(
+    () => eventSettings({ FAIRY_EVENT_JSON: "invalid" }),
+    /FAIRY_EVENT_JSON/,
+  );
   if (existsSync(".local/event.json")) {
-    const {invitation,directions} = eventSettings({FAIRY_EVENT_JSON:readFileSync(".local/event.json","utf8")});
-    for(const filename of ["index.html","live.html","app.js","entry.js","site.css","dust.js"]){
-      const src=readFileSync(join("dist",filename),"utf8");
-      for(const value of [invitation.occasion,directions]) if(value.length>10) assert.ok(!src.includes(value),"Private event details in "+filename);
+    const { invitation, directions } = eventSettings({
+      FAIRY_EVENT_JSON: readFileSync(".local/event.json", "utf8"),
+    });
+    for (const filename of [
+      "index.html",
+      "live.html",
+      "app.js",
+      "entry.js",
+      "site.css",
+      "dust.js",
+    ]) {
+      const src = readFileSync(join("dist", filename), "utf8");
+      for (const value of [invitation.occasion, directions])
+        if (value.length > 10)
+          assert.ok(
+            !src.includes(value),
+            "Private event details in " + filename,
+          );
     }
   }
 });

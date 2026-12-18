@@ -52,6 +52,8 @@ export function build() {
   writeFileSync("dist/fonts/site.css", fonts);
   for (const file of [
     "index.html",
+    "story.css",
+    "story.js",
     "live.html",
     "site.css",
     "entry.js",

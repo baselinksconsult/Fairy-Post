@@ -1,23 +1,260 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>The Fairy Post</title>
-<meta name="robots" content="noindex,nofollow">
-<link rel="icon" href="/a/icon.png">
-<link rel="stylesheet" href="/fonts/site.css">
-<link rel="stylesheet" href="/site.css">
-</head>
-<body>
-<canvas id="fx" aria-hidden="true"></canvas>
-<main class="private view">
-  <div class="crest"><img class="ring" src="/a/crest.webp" alt=""><div class="disc"><img src="/a/m.svg" alt="The Winged M monogram"></div></div>
-  <p class="kicker">PRIVATE INVITATION</p>
-  <h1 class="name">The Fairy Post</h1>
-  <p class="mut">Please open the personal link in your invitation to read your letter.</p>
-</main>
-<script src="/dust.js"></script>
-<script src="/entry.js"></script>
-</body>
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta
+      name="description"
+      content="Open a sample invitation, reply and see how The Fairy Post welcomes guests to a celebration."
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="connect-src 'none'; form-action 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'"
+    />
+    <title>The Fairy Post · An invitation to a little magic</title>
+    <script src="/entry.js"></script>
+    <link rel="icon" href="/a/icon.png" />
+    <link rel="stylesheet" href="/fonts/site.css" />
+    <link rel="stylesheet" href="/site.css" />
+    <link rel="stylesheet" href="/story.css" />
+    <script src="/dust.js" defer></script>
+    <script src="/story.js" defer></script>
+  </head>
+  <body>
+    <canvas id="fx" aria-hidden="true"></canvas>
+    <a class="skip" href="#receive">Skip to the invitation demo</a>
+    <header>
+      <a class="signature" href="#home"
+        ><img width="54" height="54" src="/a/m.svg" alt="" />The Fairy Post</a
+      >
+      <nav aria-label="Explore the experience">
+        <a href="#receive">Invitation</a><a href="#family-demo">Family Room</a
+        ><a href="#journey">How it works</a><a href="#faq">FAQs</a>
+      </nav>
+      <button class="reset" data-action="reset">
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+        >
+          <path d="M4 11a8 8 0 1 1 2 7M4 4v7h7" /></svg
+        >Reset<span> Experience</span>
+      </button>
+    </header>
+    <main>
+      <section id="home">
+        <div class="sky" aria-hidden="true"></div>
+        <div class="intro">
+          <div class="kicker flourish">Interactive Demo</div>
+          <h1>
+            Every celebration<br />begins with a<br /><em>little magic.</em>
+          </h1>
+          <p>
+            A beautiful way to invite your favourite people, collect their
+            replies and welcome them into an unforgettable celebration.
+          </p>
+          <div class="actions">
+            <button class="btn" data-action="magic">
+              Experience the Magic <span aria-hidden="true">✧</span></button
+            ><a class="subtle" href="#journey"
+              >See How It Works <span aria-hidden="true">↓</span></a
+            >
+          </div>
+        </div>
+        <div class="scene">
+          <div class="orbit" aria-hidden="true"></div>
+          <div class="art" id="art">
+            <img
+              class="flora"
+              alt=""
+              src="/a/crest.webp"
+              width="900"
+              height="900"
+              fetchpriority="high"
+            />
+            <div id="envelope"></div>
+          </div>
+          <button class="art-caption" data-action="magic">
+            Tap the seal to open
+          </button>
+        </div>
+        <a href="#receive" class="scroll" aria-label="Scroll to the invitation"
+          ><span></span>Scroll to explore</a
+        >
+      </section>
+      <section class="chapter" id="receive">
+        <div class="copy">
+          <div class="kicker">01 &nbsp; ✦ &nbsp; Special delivery</div>
+          <h2>It all begins with a special invitation.</h2>
+          <p>
+            A little letter lands on your phone. Try the link in the message and
+            tap the seal to see who it’s for.
+          </p>
+          <button class="subtle" data-action="replay">
+            ↻ &nbsp; Replay invitation
+          </button>
+        </div>
+        <div class="stage-art">
+          <div class="phone"><div id="inbox" class="screen"></div></div>
+        </div>
+      </section>
+      <section class="chapter reverse" id="verify">
+        <div class="copy">
+          <div class="kicker">02 &nbsp; ✦ &nbsp; Email verification</div>
+          <h2>A private invitation, reserved just for you.</h2>
+          <p>
+            Request a four-digit code, open the email on the sample phone and
+            enter the code to continue.
+          </p>
+          <p class="fine">Interactive Demo · The email stays on this page.</p>
+          <button class="subtle" data-action="again-mail">
+            ↻ &nbsp; Replay verification
+          </button>
+        </div>
+        <div class="stage-art">
+          <div class="phone"><div id="mail" class="screen"></div></div>
+        </div>
+      </section>
+      <section class="chapter" id="invitation">
+        <div class="copy">
+          <div class="kicker">03 &nbsp; ✦ &nbsp; The invitation</div>
+          <h2>Discover a world created for the occasion.</h2>
+          <p>
+            Read the details and see how long until the party. The family shares
+            the directions once you confirm you’re coming.
+          </p>
+          <button class="subtle" data-action="turn">
+            Turn the invitation ↻
+          </button>
+        </div>
+        <div class="stage-art" id="occasion"></div>
+      </section>
+      <section class="chapter reverse" id="reply">
+        <div class="copy">
+          <div class="kicker">04 &nbsp; ✦ &nbsp; RSVP</div>
+          <h2>A little reply makes a big difference.</h2>
+          <p>
+            Tell the family who’s coming. Add the little fairies by first name
+            and leave a note about allergies or food.
+          </p>
+          <div id="mini" aria-live="polite"></div>
+        </div>
+        <div id="reply-art" class="stage-art"></div>
+      </section>
+      <section class="chapter" id="pass-demo">
+        <div class="copy">
+          <div class="kicker">05 &nbsp; ✦ &nbsp; The Fairy Pass</div>
+          <h2>Your invitation becomes your entry pass.</h2>
+          <p>
+            Open the live pass in the browser you verified and show it to the
+            usher. The code changes every 20 seconds. A screenshot can expire
+            before you reach the gate.
+          </p>
+          <a class="subtle" href="#gate-demo">Try the scanner ↓</a>
+        </div>
+        <div class="stage-art">
+          <div class="phone"><div id="pass-screen" class="screen"></div></div>
+        </div>
+      </section>
+      <section class="wide" id="gate-demo">
+        <div class="kicker">06 &nbsp; ✦ &nbsp; At the gate</div>
+        <h2>A magical welcome, without the waiting.</h2>
+        <p class="lede">
+          See the guest’s pass meet the usher’s scanner. Choose a scenario to
+          see what happens at the gate.
+        </p>
+        <div class="tandem">
+          <div class="phone"><div class="screen" id="visitor"></div></div>
+          <div class="phone">
+            <div class="screen" id="usher">
+              <div class="kicker">Gate attendant</div>
+              <h3>The gate</h3>
+              <div id="frame"><div id="reader"></div></div>
+              <div id="verdict" role="status"></div>
+              <div id="arrived"></div>
+            </div>
+          </div>
+        </div>
+        <div class="controls">
+          <label for="scenario">Pass scenario</label
+          ><select id="scenario">
+            <option value="good">Valid invitation</option>
+            <option value="used">Previously checked in</option>
+            <option value="bad">Invalid invitation</option>
+            <option value="late">Expired admission pass</option></select
+          ><button class="btn" data-action="scan">Simulate Check-in</button>
+        </div>
+        <p class="fine">Interactive Demo · No camera needed</p>
+      </section>
+      <section class="wide" id="family-demo">
+        <div class="kicker">07 &nbsp; ✦ &nbsp; The Family Room</div>
+        <h2>Every little detail, beautifully organised.</h2>
+        <p class="lede">
+          Try adding a fictional guest. Follow their sample letter, then come
+          back to see the replies, arrivals and wishes.
+        </p>
+        <div class="dashboard" id="board"></div>
+      </section>
+      <section class="chapter" id="wishes">
+        <div class="copy">
+          <div class="kicker">08 &nbsp; ✦ &nbsp; The Wishing Well</div>
+          <h2>Little messages. Lasting memories.</h2>
+          <p>Leave a wish for Mira and see it arrive in the Family Room.</p>
+          <form id="wish-form" autocomplete="off">
+            <label for="wish-text">Your sample wish</label
+            ><textarea
+              id="wish-text"
+              maxlength="280"
+              rows="3"
+              required
+              placeholder="May your days be filled with…"
+            ></textarea>
+            <div class="actions">
+              <button class="btn">Make a wish</button
+              ><button type="button" data-action="replay-wishes" class="subtle">
+                ↻ Replay
+              </button>
+            </div>
+          </form>
+        </div>
+        <div id="keepsakes" aria-live="polite"></div>
+      </section>
+      <section class="wide" id="journey">
+        <div class="kicker">How it works</div>
+        <h2>From the first invitation to the final welcome.</h2>
+        <ol id="trail"></ol>
+      </section>
+      <section id="faq" class="wide">
+        <div class="kicker">A little guidance</div>
+        <h2>Frequently asked questions</h2>
+        <div id="questions"></div>
+      </section>
+      <section class="wide" id="closing">
+        <div class="crest">
+          <img class="ring" loading="lazy" src="/a/crest.webp" alt="" />
+          <div class="disc"><img src="/a/m.svg" alt="The winged M" /></div>
+        </div>
+        <h2>Let the magic begin.</h2>
+        <div class="actions">
+          <button class="btn" data-action="invitation">
+            Experience the Invitation</button
+          ><button class="subtle" data-action="restart">
+            ↻ Replay the Journey
+          </button>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <a class="signature" href="#home"
+        ><img width="46" height="46" src="/a/m.svg" alt="" />The Fairy Post</a
+      ><span>Interactive Demo · Fictional invitations only</span
+      ><a href="#home">Back to top ↑</a>
+    </footer>
+    <div id="announcement" role="status"></div>
+  </body>
 </html>
