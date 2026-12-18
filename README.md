@@ -60,6 +60,15 @@ The dev command explicitly selects `--local-test`. It binds to the loopback inte
 
 Use the same hostname throughout a session. A link with localhost only works on that computer. Older `/#letter/<token>` links redirect to the new path on the same site. Old invitation records must be in the same storage account. There is no public directory of invitations.
 
+## Shared registration
+
+1. Sign in to **/family** and choose **Shared links**. Select the number of registrations (50 by default) and adult and child limits for each RSVP. Create the link once and copy that same link to the group.
+2. Each guest enters their full name, email and mobile number, then verifies a four-digit email code. Phone numbers are collected for contact and duplicate checks. Only the email address is verified. Each email and phone must be unique across the guest list.
+3. Successful verification uses one registration, including if the guest later declines. The guest goes straight to RSVP. The personal letter and QR pass belong to the verifying browser. Reopening the group link there restores their personal letter.
+4. Anyone with a copy of an open group link can claim an available place, including recipients of forwards. Use **Close link** to stop new registrations permanently. Full or closed links still serve existing verified guests. For a restricted invitation, use **New letter** with a designated email.
+
+The first family-created shared link adds the PostgreSQL table `fp_shared` if missing. Existing databases need CREATE permission in the application schema or the table provisioned from server/database.js. Only verified guests enter the normal guest list and Google sync. Drafts expire after ten minutes and are removed on subsequent activity or a sync run. Verification uses the existing email service, cooldown and rate limits. No additional environment variables are needed.
+
 ## Invitations and attendance
 
 1. In **New letter**, enter the guest’s name and adult and child allowances. Leave **I have the guest’s email** on to enter their address. The guest sees a masked address and can request a code only there. Switch it off to clear the field and let the guest enter their own email. Create the letter.

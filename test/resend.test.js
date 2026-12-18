@@ -59,7 +59,7 @@ test("Email preflight lists only invalid variable names and never contacts a ser
   );
 });
 
-function browser(handler) {
+function browser(handler, ip = "127.0.0.1") {
   const cookies = new Map();
   return async (action, body = {}, status = 200) => {
     const r = await handler(
@@ -67,6 +67,7 @@ function browser(handler) {
         method: "POST",
         headers: {
           "content-type": "application/json",
+          "x-vercel-forwarded-for": ip,
           cookie: [...cookies].map((pair) => pair.join("=")).join("; "),
         },
         body: JSON.stringify({ action, ...body }),
@@ -373,4 +374,160 @@ test("The family email switch fixes delivery for this letter only, including res
     email: "own@example.org",
   });
   assert.equal(sent[3].destination, "own@example.org");
+});
+
+test("Shared registration isolates visitors and awards the final place only once", async (t) => {
+  const env = fixture(),
+    sent = [];
+  const handler = makeHandler(env, localStore(), {
+    terminal: (target, otp) => sent.push({ ...target, otp }),
+  });
+  const family = browser(handler),
+    visitor = browser(handler);
+  const form = { capacity: 1, allowA: 2, allowK: 1 };
+  await visitor("createGroup", form, 401);
+  await family("login", { role: "family", key: env.FAMILY_KEY });
+  await family("createGroup", { ...form, capacity: 0 }, 400);
+  const {
+    group: { code },
+  } = await family("createGroup", form);
+  const first = browser(handler),
+    second = browser(handler);
+  const input = {
+    code,
+    name: "Guest One",
+    email: "one@example.org",
+    phone: "08030001234",
+    channel: "email",
+  };
+  await first("open", { code });
+  await second("open", { code });
+  for (const field of ["phone", "email", "name"])
+    await first("send", { ...input, [field]: "" }, 400);
+  const a = await first("send", input);
+  assert.equal((await second("open", { code })).pending, undefined);
+  const b = await second("send", {
+    ...input,
+    name: "Guest Two",
+    email: "two@example.org",
+    phone: "08030001235",
+  });
+  assert.equal((await first("open", { code })).pending.cid, a.cid);
+  assert.equal((await family("family")).guests.length, 0);
+  assert.ok(!JSON.stringify(await family("family")).includes("Guest One"));
+  await first("verify", { code, cid: b.cid, otp: sent[1].otp }, 403);
+  const wins = await Promise.all([
+    first("verify", { code, cid: a.cid, otp: sent[0].otp }),
+    second("verify", { code, cid: b.cid, otp: sent[1].otp }),
+  ]);
+  assert.equal(wins.filter((w) => w.registrationClosed).length, 1);
+  const index = wins.findIndex((w) => w.success),
+    win = wins[index],
+    owner = [first, second][index];
+  assert.equal(win.guest.allowA, 2);
+  assert.equal(win.guest.allowK, 1);
+  assert.equal(
+    (await visitor("open", { code: win.personalCode })).locked,
+    true,
+  );
+  assert.equal((await owner("open", { code })).personalCode, win.personalCode);
+  assert.equal((await visitor("open", { code })).registrationClosed, true);
+  const state = await family("family");
+  assert.equal(state.guests.length, 1);
+  assert.equal(state.groups[0].used, 1);
+  assert.ok(!JSON.stringify(state).includes("drafts"));
+  const replacement = (await family("reset", { id: win.guest.id })).guest.code;
+  assert.notEqual(replacement, win.personalCode);
+  assert.equal((await owner("open", { code })).locked, true);
+  assert.equal((await owner("open", { code: win.personalCode })).locked, true);
+});
+test("Shared link closure retires unfinished signups, preserves verified guests and blocks duplicates", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const env = fixture(),
+    sent = [];
+  const handler = makeHandler(env, localStore(), {
+    terminal: (target, otp) => sent.push({ ...target, otp }),
+  });
+  const family = browser(handler),
+    guest = browser(handler),
+    other = browser(handler);
+  await family("login", { role: "family", key: env.FAMILY_KEY });
+  const {
+    group: { code },
+  } = await family("createGroup", { capacity: 50, allowA: 1, allowK: 0 });
+  const input = {
+    code,
+    channel: "email",
+    name: "First",
+    email: "first@example.org",
+    phone: "08030001234",
+  };
+  await guest("open", { code });
+  const a = await guest("send", input);
+  await guest("send", { code, channel: "email", resend: a.cid }, 429);
+  t.mock.timers.tick(60000);
+  const next = await guest("send", { code, channel: "email", resend: a.cid });
+  await guest("verify", { code, cid: a.cid, otp: sent[0].otp }, 403);
+  const win = await guest("verify", { code, cid: next.cid, otp: sent[1].otp });
+  await other("open", { code });
+  const dup = await other("send", { ...input, email: "other@example.org" });
+  await other("verify", { code, cid: dup.cid, otp: sent[2].otp }, 409);
+  await other("closeGroup", { code }, 401);
+  await family("closeGroup", { code });
+  assert.equal((await other("open", { code })).registrationClosed, true);
+  assert.equal((await guest("open", { code })).personalCode, win.personalCode);
+  assert.ok((await guest("open", { code: win.personalCode })).guest.device);
+  assert.equal((await family("family")).guests.length, 1);
+});
+
+test("One shared link supports 50 independent email verifications and rejects the 51st browser", async () => {
+  const env = fixture(),
+    proofs = new Map();
+  const handler = makeHandler(env, localStore(), {
+    terminal: (target, otp) => proofs.set(target.destination, otp),
+  });
+  const family = browser(handler);
+  await family("login", { role: "family", key: env.FAMILY_KEY });
+  const {
+    group: { code },
+  } = await family("createGroup", { capacity: 50, allowA: 2, allowK: 2 });
+  const guests = Array.from({ length: 50 }, (_, i) => ({
+    call: browser(handler, "192.0.2." + (i + 1)),
+    name: "Test Guest " + i,
+    email: "test" + i + "@example.org",
+    phone: "0803000" + String(1000 + i),
+  }));
+  await Promise.all(
+    guests.map(async (x) => {
+      await x.call("open", { code });
+      const result = await x.call("send", {
+        name: x.name,
+        email: x.email,
+        phone: x.phone,
+        code,
+        channel: "email",
+      });
+      x.cid = result.cid;
+    }),
+  );
+  assert.equal(proofs.size, 50);
+  assert.equal((await family("family")).guests.length, 0);
+  const letters = await Promise.all(
+    guests.map(async (x) => {
+      const verified = await x.call("verify", {
+        code,
+        cid: x.cid,
+        otp: proofs.get(x.email),
+      });
+      assert.equal(verified.guest.name, x.name);
+      assert.ok(verified.personalCode);
+      return verified.personalCode;
+    }),
+  );
+  assert.equal(new Set(letters).size, 50);
+  assert.equal((await family("family")).groups[0].used, 50);
+  assert.equal(
+    (await browser(handler)("open", { code })).registrationClosed,
+    true,
+  );
 });

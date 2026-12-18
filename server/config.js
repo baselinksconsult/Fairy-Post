@@ -50,6 +50,8 @@ export function missingSenderSettings(env) {
 export function staffMissingSettings(env, role, action) {
   const familyActions = new Set([
     "family",
+    "createGroup",
+    "closeGroup",
     "create",
     "contact",
     "reset",

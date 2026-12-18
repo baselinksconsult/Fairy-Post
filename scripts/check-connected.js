@@ -82,7 +82,11 @@ globalThis.fetch = async (url, opts) => {
   }
   assert.equal(
     b.to[0],
-    em === 0 ? "owner@example.org" : "assigned@example.org",
+    em === 0
+      ? "owner@example.org"
+      : em === 1
+        ? "assigned@example.org"
+        : "shared@example.org",
   );
   otp = b.text.match(/\b\d{4}\b/)[0];
   return Response.json({ id: "mail" + ++em });
@@ -221,6 +225,74 @@ try {
     otp,
   });
   assert.ok(claimed.success);
+  const { group } = await call("createGroup", {
+    capacity: 50,
+    allowA: 2,
+    allowK: 1,
+  });
+  const shared = { code: group.code };
+  assert.equal((await call("open", shared)).guest.shared, true);
+  const signup = await call(
+    "send",
+    {
+      ...shared,
+      name: "New Guest",
+      phone: "08030001239",
+      email: "shared@example.org",
+      channel: "email",
+    },
+    202,
+  );
+  assert.equal((await call("family")).guests.length, 2);
+  assert.equal((await call("open", shared)).pending.cid, signup.cid);
+  const verified = await call("verify", { ...shared, cid: signup.cid, otp });
+  assert.ok(verified.success);
+  assert.equal(verified.guest.no, 3);
+  assert.equal(
+    (await call("open", shared)).personalCode,
+    verified.personalCode,
+  );
+  assert.equal((await call("family")).groups[0].used, 1);
+  await call("closeGroup", shared);
+  assert.equal(
+    (await call("open", shared)).personalCode,
+    verified.personalCode,
+  );
+  assert.ok(
+    (
+      await call("rsvp", {
+        code: verified.personalCode,
+        version: 1,
+        coming: true,
+        adults: 1,
+        kids: [],
+        notes: "",
+      })
+    ).ticket,
+  );
+  assert.equal(
+    (
+      await db.query(
+        "SELECT body->>'phone' AS phone FROM fp_guest WHERE id=$1",
+        [verified.guest.id],
+      )
+    ).rows[0].phone,
+    "+2348030001239",
+  );
+  await db.query(
+    "UPDATE fp_shared SET body=jsonb_set(body,'{drafts}',$1::jsonb)",
+    [
+      JSON.stringify({
+        stale: { pendingOtp: { end: 1 } },
+        active: { pendingOtp: { end: Date.now() + 600000 } },
+      }),
+    ],
+  );
+  await reconcile(pool);
+  const drafts = (
+    await db.query("SELECT body->'drafts' AS remaining FROM fp_shared")
+  ).rows[0].remaining;
+  assert.deepEqual(Object.keys(drafts), ["active"]);
   console.log(
     "Offline connected test OK",
     out.map((m) => m.subject),

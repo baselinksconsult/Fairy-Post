@@ -193,3 +193,12 @@ button[aria-busy=true]{cursor:wait}
 @media(max-width:365px){.method{gap:8px;padding:12px}.method svg{width:22px}.verification{padding:15px}}
 
 @supports(padding:max(0px)){main{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right));padding-bottom:calc(120px + env(safe-area-inset-bottom))}}
+
+.signup-fields{text-align:left}
+.shared-links{align-items:start}
+.shared-links .box{min-width:0}
+.group-party label{flex:1 1 110px}
+.group-party input,.shared-item input{margin-top:6px}
+.shared-item{padding:14px 0;border-top:1px solid var(--line)}
+.shared-item input{font-size:14px;margin:14px 0}
+.shared-item .back{margin:0}

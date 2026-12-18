@@ -200,6 +200,20 @@ export async function reconcile(pool) {
   await pool.query("DELETE FROM fp_receipt WHERE created<$1", [
     Date.now() - 30 * 86400000,
   ]);
+  // Remove abandoned registration details even if nobody reopens that link.
+  if (
+    (await pool.query("SELECT to_regclass('fp_shared') IS NOT NULL AS ready"))
+      .rows[0].ready
+  ) {
+    await pool.query(
+      `UPDATE fp_shared SET body=jsonb_set(body,'{drafts}',
+      COALESCE((SELECT jsonb_object_agg(key,value) FROM jsonb_each(body->'drafts')
+       WHERE (value->'pendingOtp'->>'end')::bigint>$1),'{}'::jsonb))
+      WHERE EXISTS(SELECT 1 FROM jsonb_each(body->'drafts')
+       WHERE (value->'pendingOtp'->>'end')::bigint<=$1)`,
+      [Date.now()],
+    );
+  }
   await pool.query(
     "UPDATE fp_guest SET body=body-'pendingOtp' WHERE (body->'pendingOtp'->>'end')::bigint<=$1",
     [Date.now()],

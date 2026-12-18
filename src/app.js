@@ -178,6 +178,9 @@ async function loadStaff(role, force = false) {
       !force &&
       (!changed ||
         ["new", "msgs"].includes(G.tab) ||
+        (G.tab === "groups" &&
+          ($("#group-form")?.contains(document.activeElement) ||
+            $("#group-form")?.dataset.edited)) ||
         $('#family-menu[aria-expanded="true"]') ||
         $("#tt")?.value ||
         $("#tt") === document.activeElement)
@@ -208,6 +211,17 @@ function logout(role) {
   parent.append(button);
 }
 function showLetter(data) {
+  if (data.personalCode && data.guest?.device) {
+    currentCode = data.personalCode;
+    history.replaceState(null, "", "/invite/" + currentCode);
+  }
+  if (data.registrationClosed) {
+    clearInterval(resendTimer);
+    clearTimeout(deliveryTimer);
+    box.innerHTML =
+      '<div class="card locked"><p class="kicker">THE FAIRY POST</p><h2>Registration is closed</h2><p class="mut">This link is no longer accepting guests. Please contact the family.</p></div>';
+    return;
+  }
   if (data.pending && !data.guest?.device) G.step = "otp";
   if (data.guest?.device && !data.guest.rsvp) G.step = "rsvp";
   updateCooldowns(data.pending?.cooldowns || data.cooldowns);
@@ -231,7 +245,7 @@ function guest() {
   const s = G.step;
   if (g.status >= 2 && s !== "wish" && s !== "rsvp") return pass();
   if (s === "letter") {
-    box.innerHTML = `<p class="kicker" style="margin-top:22px">THE FAIRY POST</p><h2>A fairy left you a letter</h2><p class="mut">For ${esc(g.name)}</p><div class="env" id="env"><div class="back"></div><div class="paper"><img src="/a/m.svg" alt=""></div><div class="front"></div><div class="flap"></div><button class="seal" id="seal" aria-label="Tap the seal to open">M</button></div><p class="mut small">Tap the seal to open</p>`;
+    box.innerHTML = `<p class="kicker" style="margin-top:22px">THE FAIRY POST</p><h2>A fairy left you a letter</h2><p class="mut">${g.shared ? "A special invitation awaits" : "For " + esc(g.name)}</p><div class="env" id="env"><div class="back"></div><div class="paper"><img src="/a/m.svg" alt=""></div><div class="front"></div><div class="flap"></div><button class="seal" id="seal" aria-label="Tap the seal to open">M</button></div><p class="mut small">Tap the seal to open</p>`;
     $("#seal").onclick = (e) => {
       const start = epoch;
       e.currentTarget.disabled = true;
@@ -301,11 +315,17 @@ function chooseMethod(g, preferred = "") {
  <p class="kicker">THE FAIRY POST</p>
  ${
    EMAIL_ONLY
-     ? g.emailAssigned
-       ? `<h2>Verify your email address</h2>
+     ? g.shared
+       ? `<h2>Tell us your name</h2>
+ <p class="mut">We’ll send a four-digit code to your email to open your personal invitation.</p>
+ <div class="signup-fields"><label for="guest-name">Full name</label><input id="guest-name" type="text" maxlength="80" autocomplete="name" required>
+ <label for="guest-email">Email address</label><input id="guest-email" type="email" maxlength="254" autocomplete="email" autocapitalize="none" spellcheck="false" required>
+ <label for="guest-phone">Phone number</label><input id="guest-phone" type="tel" maxlength="40" autocomplete="tel" placeholder="0803 000 0000" required></div>`
+       : g.emailAssigned
+         ? `<h2>Verify your email address</h2>
  <p class="mut">We’ll send a four-digit code to <strong style="overflow-wrap:anywhere">${esc(g.methods.email)}</strong> to open your invitation.</p>
  <p class="small mut">If this isn’t your email, please contact the family.</p>`
-       : `<h2>Verify your email address</h2>
+         : `<h2>Verify your email address</h2>
  <p class="mut">Enter your email and we’ll send you a four-digit code to open your invitation.</p>
  <label for="guest-email" style="text-align:left">Your email address</label>
  <input id="guest-email" name="email" type="email" maxlength="254" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="you@example.com" required>`
@@ -356,6 +376,11 @@ async function sendOtp(channel, resend, email) {
     const data = await api("send", {
       code: currentCode,
       channel: EMAIL_ONLY ? "email" : channel,
+      ...(cur().shared &&
+        !resend && {
+          name: $("#guest-name").value.trim(),
+          phone: $("#guest-phone").value.trim(),
+        }),
       email,
       resend,
     });
@@ -441,7 +466,7 @@ function enterCode(g) {
  <p id="delivery" class="mut" role="status">${status[state]}</p>
  ${EMAIL_ONLY && sent ? '<p class="small mut">Check your inbox or spam folder.</p>' : ""}
  ${sent ? `<div class="otp" id="otp"><div class="cells" aria-hidden="true"><span></span><span></span><span></span><span></span></div><input aria-label="Four-digit verification code" id="digits" name="verification" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" enterkeyhint="done"></div><div id="feedback" role="status" class="small"></div><p class="small mut">Didn’t receive the code?</p>` : ""}
- ${g.emailAssigned ? "" : `<button class="back" type="button" id="correct">${EMAIL_ONLY ? "Change email address" : "Back to verification methods"}</button>`}
+ ${g.emailAssigned ? "" : `<button class="back" type="button" id="correct">${g.shared ? "Change my details" : EMAIL_ONLY ? "Change email address" : "Back to verification methods"}</button>`}
  <button class="back" type="button" id="again">Resend code</button>
  ${other ? `<button class="btn ghost" id="switch" type="button">Send via ${other === "email" ? "email" : "WhatsApp"} instead</button>` : ""}
  <p class="mut small">Your invitation is personal and protected.</p></form>`;
@@ -466,7 +491,7 @@ function enterCode(g) {
     $("#correct").onclick = () => {
       if (!verifying && !sending) {
         chooseMethod(g, channel);
-        $("#guest-email")?.focus();
+        ($("#guest-name") || $("#guest-email"))?.focus();
       }
     };
   retry.onclick = () => sendOtp(channel, letter.pending.cid);
@@ -522,7 +547,9 @@ function enterCode(g) {
       notice("Verified. Your invitation is unlocked.");
     } catch (err) {
       report(err);
-      if (field.isConnected) $("#feedback").textContent = "Please try again.";
+      if (field.isConnected)
+        $("#feedback").textContent =
+          err.status === 409 ? err.message : "Please try again.";
       if ([403, 409, 429].includes(err.status) || !err.status)
         setTimeout(recover, 100);
     } finally {
@@ -1071,6 +1098,77 @@ if (active() === "family") {
     if ($("#family-menu")) setFamilyMenu(false);
   });
 }
+function sharedLinks() {
+  const groups = [...(S.groups || [])].reverse();
+  return `<div class="grid2 shared-links">
+ <form class="card box" id="group-form">
+ <h3>Create a shared link</h3>
+ <p class="mut small">Share one link with your guests. Each person enters their name, email and phone number, then verifies by email to RSVP.</p>
+ <label for="group-size">How many registrations?</label>
+ <input id="group-size" type="number" min="1" max="500" required value="50" inputmode="numeric">
+ <div class="row group-party"><label>Adults per RSVP<input id="group-adults" required type="number" min="1" max="6" value="2" inputmode="numeric"></label><label>Children per RSVP<input id="group-kids" required type="number" min="0" max="6" value="2" inputmode="numeric"></label></div>
+ <p class="mut small">Each verified registration uses one spot, regardless of party size. Anyone with a forwarded link can register while spots remain.</p>
+ <button class="btn">Create shared link</button></form>
+ <div class="card box" id="shared-list"><h3>Your shared links</h3>
+ ${
+   groups
+     .map(
+       (g, i) => `<section class="shared-item">
+ <div class="row"><b>Link ${groups.length - i}</b><span class="chip">${g.closed ? "Closed" : g.used >= g.capacity ? "Full" : "Open"}</span></div>
+ <p class="small">${g.used} of ${g.capacity} registered · Up to ${g.allowA} adults and ${g.allowK} children per RSVP</p>
+ <div class="bar"><i style="width:${(100 * g.used) / g.capacity}%"></i></div>
+ ${
+   !g.closed && g.used < g.capacity
+     ? `<input readonly aria-label="Shared link ${groups.length - i}" value="${esc(invitationURL(g))}">
+ <div class="row"><button class="btn" data-share="${g.code}">Copy link</button><button class="back" data-close-group="${g.code}">Close link</button></div>`
+     : ""
+ }</section>`,
+     )
+     .join("") ||
+   '<p class="mut small">Your links and registration counts will appear here.</p>'
+ }
+ </div></div>`;
+}
+function wireSharedLinks(copy) {
+  const form = $("#group-form");
+  if (!form) return;
+  form.oninput = () => (form.dataset.edited = "true");
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    run(form.querySelector("button"), async () => {
+      const { group } = await api("createGroup", {
+        capacity: +$("#group-size").value,
+        allowA: +$("#group-adults").value,
+        allowK: +$("#group-kids").value,
+      });
+      S.groups = [...(S.groups || []), group];
+      if (G.tab !== "groups") return;
+      family();
+      $("#shared-list input")?.select();
+      $("#shared-list")?.scrollIntoView({ block: "nearest" });
+      notice("Shared link created. Copy it to invite your guests.");
+    });
+  };
+  fb.querySelectorAll("[data-share]").forEach(
+    (b) =>
+      (b.onclick = () => copy(invitationURL({ code: b.dataset.share }), b)),
+  );
+  fb.querySelectorAll("[data-close-group]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        if (
+          !confirm(
+            "Close this link permanently? Guests who have already verified can still RSVP and use their passes.",
+          )
+        )
+          return;
+        run(b, async () => {
+          await api("closeGroup", { code: b.dataset.closeGroup });
+          await loadStaff("family", true);
+        });
+      }),
+  );
+}
 function family() {
   if (!G.famOK) {
     fb.innerHTML = `<form class="card pin" id="ff"><img src="/a/m.svg" alt=""><p class="kicker">THE FAIRY POST</p><h2 style="font-size:38px;margin:8px 0">The Family Room</h2><p class="mut">Enter the family key.</p><input id="fk" required type="password" autocapitalize="none" style="text-align:center;font-size:24px;letter-spacing:.2em" aria-label="Family key"><button class="btn" style="width:100%;margin-top:12px">Come in</button></form>`;
@@ -1085,6 +1183,7 @@ function family() {
   const tabs = [
     ["over", "Summary"],
     ["guests", "Guests"],
+    ["groups", "Shared links"],
     ["new", "New letter"],
     ["wishes", `Wishes (${S.wishes.length})`],
     ["msgs", "Messages"],
@@ -1093,7 +1192,7 @@ function family() {
   let body = "";
   if (G.tab === "over")
     body = `<div class="kpis"><div class="card kpi"><b>${rs}<small class="mut" style="font-size:16px"> / ${inv}</small></b><span>Replied</span><div class="bar"><i style="width:${inv ? (rs / inv) * 100 : 0}%"></i></div></div><div class="card kpi"><b>${c.kids}</b><span>Little fairies coming</span></div><div class="card kpi"><b>${c.ad}</b><span>Grown-ups coming</span></div><div class="card kpi"><b>${c.famIn}<small class="mut" style="font-size:16px"> / ${c.fam}</small></b><span>Families arrived</span><div class="bar"><i style="width:${c.fam ? (c.famIn / c.fam) * 100 : 0}%"></i></div></div></div>
- <p class="mut small">${inv ? op + " opened · " + c.fam + " accepted · " + (rs - c.fam) + " declined · " + (inv - rs) + " awaiting a reply" : "Your guest list is empty. Choose New letter to invite your first guest."}</p>
+ <p class="mut small">${inv ? op + " opened · " + c.fam + " accepted · " + (rs - c.fam) + " declined · " + (inv - rs) + " awaiting a reply" : "Your guest list is empty. Choose Shared links for a group or New letter for one guest."}</p>
  <div class="grid2"><div class="card box"><h3>Food notes</h3>${
    S.guests
      .filter((g) => g.rsvp && g.rsvp.notes)
@@ -1106,6 +1205,7 @@ function family() {
  <div class="card box"><h3>Tell the team</h3><p class="mut small" style="margin-top:0">Anything you want changed, added or done. Your note is saved in the family’s private workbook.</p><form id="tf"><textarea id="tt" maxlength="1000" rows="3" required placeholder="e.g. Add my brother's family, 2 adults, 3 children"></textarea><button class="btn" style="width:100%;margin-top:10px">Send to the team</button></form>${S.notes.map((n) => `<div class="li"><span class="small">${esc(n.t)}</span><span class="mut small">${hm(n.at)} · received</span></div>`).join("")}</div></div>`;
   if (G.tab === "guests")
     body = `<div class="card box"><h3>Guest list</h3>${S.guests.map(guestRow).join("") || '<p class="mut">No letters yet.</p>'}</div>`;
+  if (G.tab === "groups") body = sharedLinks();
   if (G.tab === "new")
     body = `<form class="card box" id="nf" style="max-width:560px"><h3>Send a new letter</h3><p class="mut small" style="margin-top:0">Share the invitation link privately with your guest.</p>
 <label for="nn">Guest's full name</label><input id="nn" maxlength="80" required>
@@ -1173,6 +1273,7 @@ function family() {
     }
     setTimeout(() => (b.textContent = label), 1800);
   };
+  wireSharedLinks(copy);
   fb.querySelectorAll("[data-m]").forEach(
     (b) => (b.onclick = () => copy(S.messages[+b.dataset.m][1], b)),
   );
@@ -1282,7 +1383,7 @@ async function route() {
   scrollTo(0, 0);
   waiting(role === "letter" ? "Finding your letter…" : "Just a moment…");
   if (role === "letter") {
-    currentCode = /^\/invite\/([0-9a-f]{36})$/.exec(path)?.[1] || "";
+    currentCode = /^\/invite\/(g?[0-9a-f]{36})$/.exec(path)?.[1] || "";
     if (!currentCode) return showLetter({ locked: true });
     G.step = "letter";
     try {

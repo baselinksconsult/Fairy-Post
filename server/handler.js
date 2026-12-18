@@ -129,6 +129,8 @@ export function makeHandler(
       }
       ({ action, role, code, id, version, kids, adults, text } = b);
       const familyActions = new Set([
+        "createGroup",
+        "closeGroup",
         "family",
         "create",
         "contact",
@@ -214,8 +216,23 @@ export function makeHandler(
         if (!(Number(expires) > Date.now() && equal(sig, staffSig(r, expires))))
           issue("Please sign in again.", 401);
       };
-      if (["family", "create", "contact", "reset", "note"].includes(action)) {
+      if (familyActions.has(action)) {
         requireRole("family");
+        if (action === "createGroup")
+          return result(
+            await db({
+              action,
+              groupCode: "g" + random(),
+              capacity: b.capacity,
+              allowA: b.allowA,
+              allowK: b.allowK,
+            }),
+          );
+        if (action === "closeGroup") {
+          if (typeof code !== "string" || !/^g[a-f0-9]{36}$/.test(code))
+            issue("Invalid shared link.");
+          return result(await db({ action, groupCode: code }));
+        }
         if (action === "family")
           return result({ ...(await db({ action })), invitation, messages });
         if (action === "contact")
@@ -289,7 +306,7 @@ export function makeHandler(
         issue("This letter is sealed.", 403);
       if (
         typeof code !== "string" ||
-        !/^[a-f0-9]{36}$/.test(code) ||
+        !/^g?[a-f0-9]{36}$/.test(code) ||
         (until && Date.now() >= until)
       )
         return result({ locked: true });
@@ -297,6 +314,16 @@ export function makeHandler(
       if (!/^[a-f0-9]{36}$/.test(browser)) {
         browser = random();
         setCookie("browser", browser, 60 * 60 * 24 * 180);
+      }
+      // Derive a separate private letter for each browser. Only return it after verification.
+      const groupCode = code.startsWith("g") ? code : undefined;
+      if (groupCode) {
+        if (!["open", "send", "verify"].includes(action))
+          issue("Open your personal invitation to continue.", 403);
+        code = createHmac("sha256", env.SESSION_SECRET)
+          .update("shared:" + groupCode + ":" + browser)
+          .digest("hex")
+          .slice(0, 36);
       }
       const device = sign("device:" + code + ":" + browser);
       // A reset or RSVP change increments the stored version, invalidating prior passes at the gate.
@@ -319,6 +346,7 @@ export function makeHandler(
         });
       }
       const base = {
+        groupCode,
         device,
         code,
         until,
@@ -337,9 +365,8 @@ export function makeHandler(
       );
       if (action === "send") {
         if (
-          ["phone", "destination", "to", "whatsapp"].some((k) =>
-            Object.hasOwn(b, k),
-          )
+          ((!groupCode || b.resend) && Object.hasOwn(b, "phone")) ||
+          ["destination", "to", "whatsapp"].some((k) => Object.hasOwn(b, k))
         )
           issue("Enter your own email address to request a code.", 403);
         if (
@@ -354,6 +381,11 @@ export function makeHandler(
           action,
           channel: b.channel,
           guestEmail: b.email,
+          ...(groupCode && {
+            registrationId: random(),
+            name: b.name,
+            phone: b.phone,
+          }),
           resend: b.resend,
           switchFrom: b.switchFrom,
           addressKey: (channel, value) =>

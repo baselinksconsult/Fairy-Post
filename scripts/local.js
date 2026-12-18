@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 
+import { sharedTransition, groupSummary } from "../server/shared.js";
 import { transition, issue } from "../server/state.js";
 export function localStore(path) {
   const state =
@@ -15,13 +16,19 @@ export function localStore(path) {
       issue("Too many attempts. Please wait and try again.", 429);
   }
   return (cmd) => {
-    const { data, guest, event } = transition(
-      structuredClone(state.guests),
-      state.events,
-      cmd,
-      Date.now(),
-      limit,
-    );
+    const list = structuredClone(state.guests);
+    const { data, guest, event, group } = cmd.groupCode
+      ? sharedTransition(
+          structuredClone(state.groups?.[cmd.groupCode]),
+          list,
+          cmd,
+          Date.now(),
+          limit,
+        )
+      : transition(list, state.events, cmd, Date.now(), limit);
+    if (cmd.action === "family")
+      data.groups = Object.values(state.groups || {}).map(groupSummary);
+    if (group) (state.groups ??= {})[group.code] = group;
     if (event) {
       if (guest) {
         const i = state.guests.findIndex((g) => g.id === guest.id);
@@ -29,6 +36,8 @@ export function localStore(path) {
         else state.guests[i] = guest;
       }
       state.events.push(event);
+    }
+    if (event || group) {
       if (path) {
         writeFileSync(
           path + ".tmp",

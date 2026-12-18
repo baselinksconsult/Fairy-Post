@@ -1,4 +1,5 @@
 import pg from "pg";
+import { sharedTransition, groupSummary } from "./shared.js";
 import { randomUUID } from "node:crypto";
 import { transition, issue } from "./state.js";
 let shared;
@@ -13,7 +14,10 @@ export function database(env) {
     allowExitOnIdle: true,
   }));
 }
+const sharedSchema =
+  "CREATE TABLE IF NOT EXISTS fp_shared(code text PRIMARY KEY, body jsonb NOT NULL)";
 export const schema = `
+${sharedSchema};
 CREATE TABLE IF NOT EXISTS fp_guest (
  id text PRIMARY KEY, body jsonb NOT NULL
 );
@@ -93,11 +97,26 @@ export function postgres(cmd, env, pool = database(env)) {
   return transaction(pool, async (client) => {
     const { action } = cmd;
     const query = (sql, params) => client.query(sql, params);
-    const all = ["create", "contact", "gate", "find", "family"].includes(
-      action,
-    );
-    if (["create", "contact"].includes(action))
+    const registering = cmd.groupCode && action === "verify";
+    const all =
+      registering ||
+      ["create", "contact", "gate", "find", "family"].includes(action);
+    if (registering || ["create", "contact", "createGroup"].includes(action))
       await query("SELECT pg_advisory_xact_lock(711302)");
+    let group;
+    if (action === "createGroup") await query(sharedSchema);
+    else if (cmd.groupCode) {
+      if (
+        !(await query("SELECT to_regclass('fp_shared') IS NOT NULL AS ready"))
+          .rows[0].ready
+      )
+        return { locked: true };
+      group = (
+        await query("SELECT body FROM fp_shared WHERE code=$1 FOR UPDATE", [
+          cmd.groupCode,
+        ])
+      ).rows[0]?.body;
+    }
     const canWrite = !["gate", "find", "family"].includes(action);
     let list = [],
       events = [];
@@ -108,7 +127,10 @@ export function postgres(cmd, env, pool = database(env)) {
       list = (
         await query("SELECT body FROM fp_guest ORDER BY (body->>'no')::integer")
       ).rows.map((r) => r.body);
-    } else if (cmd.id || cmd.code) {
+    } else if (
+      (cmd.id || cmd.code) &&
+      (!cmd.groupCode || group?.members.includes(cmd.code))
+    ) {
       const where = cmd.id ? "id=$1" : "body->>'code'=$1";
       list = (
         await query(
@@ -125,9 +147,30 @@ export function postgres(cmd, env, pool = database(env)) {
       ).rows.map((r) => r.event);
     const limits = [],
       now = Date.now();
-    const result = transition(list, events, cmd, now, (...args) =>
-      limits.push(args),
-    );
+    const limit = (...args) => limits.push(args);
+    const result = cmd.groupCode
+      ? sharedTransition(group, list, cmd, now, limit)
+      : transition(list, events, cmd, now, limit);
+    if (action === "family") {
+      result.data.groups = [];
+      if (
+        (await query("SELECT to_regclass('fp_shared') IS NOT NULL AS ready"))
+          .rows[0].ready
+      ) {
+        result.data.groups = (
+          await query(
+            "SELECT body-'drafts' AS body FROM fp_shared ORDER BY body->>'created'",
+          )
+        ).rows.map((r) => groupSummary(r.body));
+      }
+    }
+    if (result.group)
+      await query(
+        action === "createGroup"
+          ? "INSERT INTO fp_shared(code,body) VALUES($1,$2)"
+          : "UPDATE fp_shared SET body=$2 WHERE code=$1",
+        [cmd.groupCode, result.group],
+      );
     for (const [key, max, seconds] of limits) {
       const { rows } = await query(
         `INSERT INTO fp_limit AS b VALUES ($1,1,$2)
@@ -157,6 +200,11 @@ export function postgres(cmd, env, pool = database(env)) {
           [id, guest.id, payload, now],
         );
       }
+      if (result.insert && guest.messageId)
+        await query("INSERT INTO fp_message(id,guest) VALUES($1,$2)", [
+          "email:" + guest.messageId,
+          guest.id,
+        ]);
       if (guest && action === "delivered" && cmd.messageId)
         await query("INSERT INTO fp_message(id,guest) VALUES($1,$2)", [
           guest.channel + ":" + cmd.messageId,
@@ -164,7 +212,7 @@ export function postgres(cmd, env, pool = database(env)) {
         ]);
       if (guest)
         await query(
-          action === "create"
+          action === "create" || result.insert
             ? "INSERT INTO fp_guest(id,body) VALUES ($1,$2)"
             : "UPDATE fp_guest SET body=$2 WHERE id=$1",
           [guest.id, guest],
