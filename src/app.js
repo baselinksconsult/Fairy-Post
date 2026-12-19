@@ -596,6 +596,7 @@ function reply(coming, adults, kids, notes) {
       G.step = "pass";
       if (coming) dust(innerWidth / 2, innerHeight / 3, 60, 2);
       guest();
+      window.scrollTo(0, 0);
     } finally {
       form.inert = false;
     }
@@ -659,6 +660,17 @@ function rsvp(g) {
   };
   draw();
 }
+function venueCard({ venue, map, directions }) {
+  const address = venue || (!directions && !map
+    ? "Please contact the family for directions to the venue."
+    : "");
+  return `<section class="card venue" aria-labelledby="venue-title">
+    <h3 class="kicker" id="venue-title">THE VENUE</h3>
+    ${address ? `<p class="venue-address">${esc(address)}</p>` : ""}
+    ${directions ? `<p class="mut small">${esc(directions)}</p>` : ""}
+    ${map ? `<a class="btn ghost" href="${esc(map)}" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>Open in Google Maps</a>` : ""}
+  </section>`;
+}
 async function pass() {
   const g = cur();
   stopPass();
@@ -675,11 +687,11 @@ async function pass() {
     return;
   }
   box.innerHTML = `<p class="kicker" style="margin-top:20px">YOUR FAIRY PASS</p><h2>You're on the list</h2>
+ ${venueCard(letter)}
  <div class="card pass"><div class="row"><div style="text-align:left"><span class="mut small">Family number</span><div class="famno">${String(g.no).padStart(2, "0")}</div></div><div style="text-align:right"><b>${esc(g.name)}</b><div class="mut small">${g.rsvp.adults} grown-up${g.rsvp.adults === 1 ? "" : "s"}</div></div></div>
  <div class="qr" id="qr"></div><div class="timer"><i id="tb" style="width:100%"></i></div><p class="mut small" style="margin:8px 0 0">Live pass · changes every 20 seconds · works once at the gate</p>
  ${g.rsvp.kids.length ? `<div class="chips" style="margin-top:14px">${g.rsvp.kids.map((k) => `<span class="chip">${esc(k.n)} · ${esc(k.f)}</span>`).join("")}</div><p class="mut small">Every little fairy has a fairy name. Show this pass at the Wings Wall to collect a pair of wings.</p>` : ""}
  ${g.status === 3 ? `<p class="chip" style="display:inline-block;background:var(--okbg);color:var(--ok)">Checked in at ${hm(g.at)}</p>` : ""}</div>
- <div class="card panel"><b>Find the gate</b><p class="mut" style="margin:6px 0 0">${esc(letter.directions || (letter.venue || letter.map ? "" : "Please contact the family for directions to the venue."))}</p><p class="mut small" style="margin:6px 0 0">${esc(letter.venue)} ${letter.map ? `<a href="${esc(letter.map)}" target="_blank" rel="noopener noreferrer">Open map</a>` : ""}</p></div>
  <div class="row" style="justify-content:center;margin-top:16px"><button class="btn ghost" id="ch">Change my RSVP</button><button class="btn" id="tw">Make a wish</button></div>`;
   $("#ch").onclick = () => {
     G.step = "rsvp";
@@ -1074,7 +1086,7 @@ function guestRow(g) {
   return `<div class="li"><div><b>${String(g.no).padStart(2, "0")}</b> · ${esc(g.name)} <span class="mut small">${(g.emailAssigned || (g.device && g.verifiedVia === "email")) && g.methods.email ? esc(g.methods.email) + " · " : ""} up to ${g.allowA}+${g.allowK}</span>
  <div class="small mut">${g.openedAt || g.device ? "Invitation opened" : "Invitation created"} · ${g.device ? (EMAIL_ONLY && g.verifiedVia !== "email" ? "Verified" : "Verified via " + titles[g.verifiedVia]) + (g.verifiedAt ? " · " + new Date(g.verifiedAt).toLocaleString() : "") : "Unverified"} · ${g.rsvp ? (g.rsvp.coming ? "RSVP confirmed" : "Declined") : "Awaiting RSVP"}</div>
  ${delivery ? `<div class="small ${g.delivery === "failed" ? "flag" : "mut"}">${delivery} · ${titles[g.channel]} · ${new Date(g.requestedAt).toLocaleString()}</div>` : ""}
- ${(!EMAIL_ONLY || g.channel === "email") && g.failedAt && g.delivery !== "failed" ? `<div class="small mut">Last delivery failure · ${new Date(g.failedAt).toLocaleString()}</div>` : ""}${g.notification ? `<div class="small mut">Organiser email · ${esc(g.notification)}</div>` : ""}${details}</div>
+ ${(!EMAIL_ONLY || g.channel === "email") && g.failedAt && g.delivery !== "failed" ? `<div class="small mut">Last delivery failure · ${new Date(g.failedAt).toLocaleString()}</div>` : ""}${details}</div>
    <div class="row"><span class="st s${r && !r.coming ? "x" : g.status}">${badge}</span>
    ${g.device ? `<button class="btn ghost" data-unlock="${g.id}">Reset access</button>` : ""}
    <button class="btn ghost" data-link="${g.id}">Copy link</button>

@@ -531,3 +531,72 @@ test("One shared link supports 50 independent email verifications and rejects th
     true,
   );
 });
+
+test("Only confirmed guests see the venue, even with organiser emails off", async () => {
+  const env = {
+    ...fixture(),
+    VENUE_ADDRESS: "Test garden",
+    VENUE_MAP: "https://maps.example.org/garden",
+    ORGANISER_EMAIL: "team@example.org",
+    ORGANISER_NOTIFICATIONS_ENABLED: "false",
+  };
+  const store = localStore();
+  const notifications = [];
+  const codes = [];
+  const handle = makeHandler(
+    env,
+    (cmd) => {
+      if (cmd.action === "rsvp") notifications.push(cmd.notify);
+      return store(cmd);
+    },
+    { terminal: (target, otp) => codes.push(otp) },
+  );
+  const family = browser(handle);
+  const guest = browser(handle);
+  const other = browser(handle);
+  await family("login", { role: "family", key: env.FAMILY_KEY });
+  const {
+    guest: { code },
+  } = await family("create", {
+    name: "Test Guest",
+    allowA: 2,
+    allowK: 1,
+  });
+  function hidden(data) {
+    for (const field of ["venue", "map", "directions", "ticket"])
+      assert.equal(data[field], undefined);
+  }
+  hidden(await guest("open", { code }));
+  const { cid } = await guest("send", {
+    code,
+    channel: "email",
+    email: "guest@example.org",
+  });
+  assert.equal(codes.length, 1);
+  let data = await guest("verify", { code, cid, otp: codes[0] });
+  hidden(data);
+  for (const coming of [true, false, true]) {
+    data = await guest("rsvp", {
+      code,
+      coming,
+      adults: coming ? 1 : 0,
+      kids: [],
+      notes: "",
+      version: data.guest.version,
+    });
+    for (const view of [data, await guest("open", { code })]) {
+      if (coming) {
+        assert.equal(view.venue, env.VENUE_ADDRESS);
+        assert.equal(view.map, env.VENUE_MAP);
+        assert.ok(view.ticket);
+      } else hidden(view);
+    }
+    hidden(await other("open", { code }));
+  }
+  assert.deepEqual(notifications, [false, false, false]);
+  assert.equal((await family("family")).guests[0].notification, "disabled");
+  const { drain } = await import("../server/notifications.js");
+  await drain(env, {
+    query: () => assert.fail("unexpected organiser email work"),
+  });
+});

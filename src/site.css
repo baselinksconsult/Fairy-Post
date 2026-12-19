@@ -60,6 +60,11 @@ main.private{display:grid;place-content:center;text-align:center;min-height:100v
 .kid{display:flex;gap:8px;margin-top:8px}.kid button{flex:none;width:48px;border-radius:14px;border:1.5px solid var(--line);background:var(--paper)}
 .chips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:8px 0}
 .chip{font-size:12px;font-weight:600;padding:6px 12px;border-radius:999px;background:color-mix(in srgb,var(--lilac) 30%,var(--paper));color:var(--plum)}
+.venue{padding:18px 20px;margin:16px 0;overflow-wrap:anywhere}
+.venue h3{font-family:var(--body);color:var(--plum)}
+.venue p{margin:8px auto 0;max-width:38ch}
+.venue-address{font-weight:500}
+.venue .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;margin-top:14px;min-height:44px;padding:10px 16px;text-decoration:none;letter-spacing:normal}
 .pass{padding:26px 22px;position:relative;overflow:hidden}
 .pass::before{content:"";position:absolute;inset:0 0 auto;height:6px;background:linear-gradient(90deg,var(--lilac),var(--pink),var(--gold))}
 .qr{width:min(76%,250px);margin:14px auto 6px;padding:12px;background:#fff;border-radius:18px;position:relative}
