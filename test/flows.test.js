@@ -182,8 +182,11 @@ test("Apps Script mock stores replies, retries pending form delivery and checks 
   let available = false;
   const sheet = {
     getLastRow: () => rows.length,
-    getRange: (r, c) => ({
-      getValues: () => rows.slice(r - 1).map((row) => row.slice(c - 1)),
+    getMaxColumns: () => 26,
+    getMaxRows: () => 1000,
+    getRange: (r, c, h = 1, w = 1) => ({
+      getValues: () =>
+        rows.slice(r - 1, r - 1 + h).map((row) => row.slice(c - 1, c - 1 + w)),
       setValues: (entries) => rows.push(...entries),
       setValue: (value) => {
         rows[r - 1][c - 1] = value;
@@ -192,8 +195,33 @@ test("Apps Script mock stores replies, retries pending form delivery and checks 
     getDataRange: () => ({ getValues: () => rows }),
     appendRow: (row) => rows.push(row),
   };
+  const secret = "s".repeat(48);
+  const values = { BRIDGE_SECRET: secret, BOOK_ID: "book", FORM_ID: "form" };
   const props = {
-    getProperty: (k) => (k === "BRIDGE_SECRET" ? "correct" : null),
+    getProperty: (k) => values[k],
+    setProperty: (k, v) => {
+      values[k] = v;
+    },
+  };
+  const triggers = [];
+  let interval;
+  const add = (name) =>
+    triggers.push({
+      getHandlerFunction: () => name,
+      getEventType: () => "clock",
+    });
+  const scripts = {
+    getProjectTriggers: () => triggers.slice(),
+    EventType: { CLOCK: "clock" },
+    deleteTrigger: (t) => triggers.splice(triggers.indexOf(t), 1),
+    newTrigger: (name) => ({
+      timeBased: () => ({
+        everyMinutes: (n) => {
+          interval = n;
+          return { create: () => add(name) };
+        },
+      }),
+    }),
   };
   const lock = {
     waitLock() {},
@@ -202,6 +230,7 @@ test("Apps Script mock stores replies, retries pending form delivery and checks 
     hasLock: () => true,
   };
   const context = vm.createContext({
+    ScriptApp: scripts,
     PropertiesService: { getScriptProperties: () => props },
     LockService: { getUserLock: () => lock, getScriptLock: () => lock },
     CacheService: {
@@ -211,7 +240,7 @@ test("Apps Script mock stores replies, retries pending form delivery and checks 
       }),
     },
     SpreadsheetApp: {
-      openById: () => ({ getSheetByName: () => sheet }),
+      openById: () => ({ getSheetByName: () => sheet, getUrl: () => "test" }),
       flush() {},
     },
     ContentService: {
@@ -222,6 +251,8 @@ test("Apps Script mock stores replies, retries pending form delivery and checks 
     FormApp: {
       ItemType: { TEXT: "text" },
       openById: () => ({
+        getDestinationId: () => "book",
+        getEditUrl: () => "test",
         getResponses: () =>
           responses.map((fields) => ({
             getItemResponses: () => [{ getResponse: () => fields[0] }],
@@ -247,7 +278,24 @@ test("Apps Script mock stores replies, retries pending form delivery and checks 
     },
   });
   vm.runInContext(readFileSync("google/Code.gs", "utf8"), context);
-  const command = (cmd, secret = "correct") =>
+  rows[0] = Array.from(
+    vm.runInContext("historyColumns.concat(statusColumns)", context),
+  );
+  rows[0][8] = "WhatsApp";
+  context.setup();
+  context.setup();
+  assert.equal(values.SYNC_URL, "https://fairypost.baselinksng.com/api/sync");
+  add("unrelated");
+  context.installSync();
+  context.installSync();
+  assert.equal(interval, 5);
+  assert.equal(triggers.length, 2);
+  context.stopSync();
+  assert.equal(triggers[0].getHandlerFunction(), "unrelated");
+  add("syncHistory");
+  assert.throws(() => context.installSync(), /Earlier sync/);
+  context.stopSync();
+  const command = (cmd, secret = values.BRIDGE_SECRET) =>
     JSON.parse(
       context.doPost({
         postData: { contents: JSON.stringify({ cmd, secret }) },
@@ -266,8 +314,27 @@ test("Apps Script mock stores replies, retries pending form delivery and checks 
       },
     },
   ];
-  context.syncRequest = () => ({ rows: batch });
-  context.syncHistory();
+  let failAck = true;
+  context.UrlFetchApp = {
+    fetch: (url, options) => {
+      assert.equal(url, values.SYNC_URL);
+      assert.equal(options.headers.Authorization, "Bearer " + secret);
+      assert.equal(options.followRedirects, false);
+      const { ack } = JSON.parse(options.payload);
+      if (ack) assert.ok(rows.some((row) => row[5] === ack[0]));
+      return {
+        getResponseCode: () => (ack && failAck ? 503 : 200),
+        getContentText: () =>
+          JSON.stringify(ack ? { ok: true } : { rows: batch }),
+      };
+    },
+  };
+  values.SYNC_URL = "https://wrong.example/api/sync";
+  assert.throws(() => context.syncHistory(), /SYNC_URL/);
+  values.SYNC_URL = "https://fairypost.baselinksng.com/api/sync";
+  assert.throws(() => context.syncHistory(), /503/);
+  failAck = false;
+  context.syncNow();
   context.syncHistory();
   assert.equal(rows.length, 2);
   assert.equal(rows.at(-1)[4], "Pending");
@@ -288,6 +355,12 @@ test("Apps Script mock stores replies, retries pending form delivery and checks 
   context.syncHistory();
   context.retryPending();
   assert.equal(responses[1].at(-1), "Congratulations!");
+  batch.length = 0;
+  context.syncNow();
+  assert.equal(rows.length, 3);
+  assert.equal(responses.length, 2);
+  rows[0][2] = "Wrong";
+  assert.throws(() => context.syncHistory(), /History column/);
 });
 
 test("A letter is sealed when unknown or expired. OTPs expire and are tied to the browser", async (t) => {
@@ -709,4 +782,88 @@ test("A resend after expiry issues a fresh code to the requesting browser only",
     (await a("verify", { code, cid: fresh.cid, otp: sent[1].otp })).guest
       .device,
   );
+});
+test("First Google setup creates exactly one workbook and a linked nine-question form", () => {
+  const props = new Map(),
+    titles = [],
+    headers = [];
+  let created = 0,
+    forms = 0,
+    destination;
+  const block = {
+    getValues: () => [headers],
+    setValues: (rows) => headers.push(...rows[0]),
+    setBackground: () => block,
+    setFontColor: () => block,
+    setFontWeight: () => block,
+  };
+  const sheet = {
+    getLastRow: () => (headers.length ? 1 : 0),
+    getMaxColumns: () => 26,
+    getRange: () => block,
+    setName() {},
+    setFrozenRows() {},
+    setColumnWidths() {},
+    setColumnWidth() {},
+  };
+  const book = {
+    getId: () => "book",
+    getUrl: () => "test",
+    getSheets: () => [sheet],
+    getSheetByName: () => sheet,
+  };
+  const form = {
+    getId: () => "form",
+    getEditUrl: () => "test",
+    addTextItem: () => ({ setTitle: (t) => titles.push(t) }),
+    getItems: () =>
+      titles.map((title) => ({
+        asTextItem: () => ({ getTitle: () => title }),
+      })),
+    setAllowResponseEdits: () => form,
+    setPublishingSummary() {},
+    getDestinationId: () => destination,
+    setDestination: (kind, id) => {
+      destination = id;
+    },
+  };
+  const c = vm.createContext({
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: (k) => props.get(k),
+        setProperty: (k, v) => props.set(k, v),
+      }),
+    },
+    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    SpreadsheetApp: {
+      create() {
+        created++;
+        return book;
+      },
+      openById: () => book,
+      flush() {},
+    },
+    FormApp: {
+      create() {
+        forms++;
+        return form;
+      },
+      openById: () => form,
+      ItemType: { TEXT: "TEXT" },
+      DestinationType: { SPREADSHEET: "sheet" },
+    },
+  });
+  vm.runInContext(readFileSync("google/Code.gs", "utf8"), c);
+  assert.throws(() => c.setup(), /BRIDGE_SECRET/);
+  assert.equal(created, 0);
+  props.set("BRIDGE_SECRET", "s".repeat(40));
+  c.setup();
+  c.setup();
+  assert.deepEqual(
+    [created, forms, destination, headers.length, titles.length],
+    [1, 1, "book", 22, 9],
+  );
+  assert.equal(headers[8], "Phone");
+  assert.equal(props.get("BOOK_ID"), "book");
+  assert.equal(props.get("FORM_ID"), "form");
 });
