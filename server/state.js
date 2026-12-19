@@ -141,6 +141,24 @@ function transition(list, events, input, now, limit) {
     guest: save ? g : null,
   });
   const self = () => ({ guest: visible(g, "guest") });
+  if (action === "resume") {
+    limit(input.bucket, 12, 60);
+    const name = input.name.toLowerCase();
+    const matches = list.filter(
+      (row) =>
+        row.verifiedVia === "email" &&
+        row.device &&
+        row.name.trim().replace(/\s+/g, " ").toLowerCase() === name &&
+        input.matchesDevice(row),
+    );
+    // Never guess between two people using the same name on one browser.
+    return {
+      data:
+        matches.length === 1
+          ? { personalCode: matches[0].code }
+          : { locked: true },
+    };
+  }
   if (action === "login") {
     limit(input.bucket, 8, 600);
     if (input.role) limit("staff:" + input.role, 80, 600);

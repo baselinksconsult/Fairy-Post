@@ -42,6 +42,7 @@ test("Public story is isolated from private entry points and uses original artwo
     const read = (file) => readFileSync(join(cwd, "dist", file), "utf8");
     const home = read("index.html");
     assert.match(home, /Every celebration/);
+    assert.ok(home.includes('href="/guest"'));
     assert.match(home, /connect-src 'none'/);
     assert.match(home, /form-action 'none'/);
     assert.match(home, /entry\.js/);
@@ -66,7 +67,7 @@ test("Public story is isolated from private entry points and uses original artwo
         readFileSync(join("src/a", file)),
       );
     const vercel = JSON.parse(readFileSync("vercel.json", "utf8"));
-    for (const route of ["/invite/:path*", "/gate", "/family"])
+    for (const route of ["/invite/:path*", "/gate", "/family", "/guest"])
       assert.ok(
         vercel.rewrites.some(
           (r) => r.source === route && r.destination === "/live.html",

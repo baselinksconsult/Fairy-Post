@@ -120,7 +120,19 @@ export function postgres(cmd, env, pool = database(env)) {
     const canWrite = !["gate", "find", "family"].includes(action);
     let list = [],
       events = [];
-    if (all) {
+    if (action === "resume") {
+      // Read only the fields needed to check the existing email and browser binding.
+      list = (
+        await query(
+          `SELECT body->>'name' AS name, body->>'code' AS code,
+                  body->>'device' AS device, body->>'verifiedVia' AS "verifiedVia"
+             FROM fp_guest
+            WHERE body->>'verifiedVia' = 'email' AND body->>'device' IS NOT NULL
+              AND lower(regexp_replace(body->>'name', '[[:space:]]+', ' ', 'g')) = lower($1)`,
+          [cmd.name],
+        )
+      ).rows;
+    } else if (all) {
       // Only edits need to lock the selected guest. No provider calls occur in a transaction.
       if (action === "contact")
         await query("SELECT id FROM fp_guest WHERE id=$1 FOR UPDATE", [cmd.id]);

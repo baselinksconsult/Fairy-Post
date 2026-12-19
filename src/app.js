@@ -219,7 +219,7 @@ function showLetter(data) {
     clearInterval(resendTimer);
     clearTimeout(deliveryTimer);
     box.innerHTML =
-      '<div class="card locked"><p class="kicker">THE FAIRY POST</p><h2>Registration is closed</h2><p class="mut">This link is no longer accepting guests. Please contact the family.</p></div>';
+      '<div class="card locked"><p class="kicker">THE FAIRY POST</p><h2>Registration is closed</h2><p class="mut">This link is no longer accepting guests. Please contact the family.</p><a class="guest-return" href="/guest">Already verified? View my RSVP</a></div>';
     return;
   }
   if (data.pending && !data.guest?.device) G.step = "otp";
@@ -239,7 +239,7 @@ function guest() {
   stopPass();
   const g = cur();
   if (letter.locked) {
-    box.innerHTML = `<div class="card locked" style="margin-top:30px"><div class="lock"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--bad)"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div><p class="kicker">THE FAIRY POST</p><h2>This letter is sealed</h2><p class="mut">This invitation is private and can only be opened by its guest.</p><p class="mut small">If this is your letter, please contact the family.</p></div>`;
+    box.innerHTML = `<div class="card locked" style="margin-top:30px"><div class="lock"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--bad)"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div><p class="kicker">THE FAIRY POST</p><h2>This letter is sealed</h2><p class="mut">This invitation is private and can only be opened by its guest.</p><p class="mut small">If this is your letter, please contact the family.</p><a class="guest-return" href="/guest">Guest sign in</a></div>`;
     return;
   }
   const s = G.step;
@@ -1409,6 +1409,48 @@ function family() {
     };
   }
 }
+function guestSignIn() {
+  document.title = "Guest sign in · The Fairy Post";
+  box.innerHTML = `<form class="card pin guest-login" id="guest-login">
+    <img src="/a/m.svg" alt="">
+    <p class="kicker">THE FAIRY POST</p>
+    <h2>Welcome back</h2>
+    <p class="mut">Enter your full name to view your RSVP on the browser where you verified your email.</p>
+    <label for="guest-name">Full name</label>
+    <input id="guest-name" maxlength="100" required autocomplete="name" autocapitalize="words" placeholder="Name on your invitation" aria-describedby="guest-error">
+    <p id="guest-error" class="small" role="alert"></p>
+    <button class="btn">View my RSVP</button>
+    <p class="mut small">First visit? Open the invitation link the family sent you.</p>
+    <a href="/">Back to The Fairy Post</a>
+  </form>`;
+  const form = $("#guest-login");
+  const field = $("#guest-name");
+  const error = $("#guest-error");
+  field.oninput = () => {
+    error.textContent = "";
+    field.removeAttribute("aria-invalid");
+  };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const name = field.value.trim();
+    if (!name) {
+      error.textContent = "Enter your full name.";
+      field.focus();
+      return;
+    }
+    run(form.querySelector("button"), async () => {
+      const data = await api("resume", { name });
+      if (/^[a-f0-9]{36}$/.test(data.personalCode)) {
+        location.replace("/invite/" + data.personalCode);
+        return;
+      }
+      field.setAttribute("aria-invalid", "true");
+      error.textContent =
+        "We couldn’t open your RSVP here. Check your full name and use the same browser you verified in. You can also reopen your invitation link or ask the family for help.";
+      field.focus();
+    });
+  };
+}
 async function route() {
   const start = ++epoch;
   clearTimeout(poll);
@@ -1416,6 +1458,7 @@ async function route() {
 
   const role = active();
   scrollTo(0, 0);
+  if (path === "/guest") return guestSignIn();
   waiting(role === "letter" ? "Finding your letter…" : "Just a moment…");
   if (role === "letter") {
     currentCode = /^\/invite\/(g?[0-9a-f]{36})$/.exec(path)?.[1] || "";

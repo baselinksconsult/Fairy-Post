@@ -304,6 +304,27 @@ export function makeHandler(
           await db({ action, id, version, kids, adults, query: b.query }),
         );
       }
+      // A name selects an invitation. Only the browser bound at email verification can open it.
+      if (action === "resume") {
+        const browser = cookies.fp_browser;
+        if (
+          !/^[a-f0-9]{36}$/.test(browser) ||
+          (until && Date.now() >= until) ||
+          typeof b.name !== "string" ||
+          !b.name.trim() ||
+          b.name.length > 100
+        )
+          return result({ locked: true });
+        return result(
+          await db({
+            action,
+            name: b.name.trim().replace(/\s+/g, " "),
+            bucket: sign("resume:" + browser),
+            matchesDevice: (guest) =>
+              equal(guest.device, sign("device:" + guest.code + ":" + browser)),
+          }),
+        );
+      }
       if (
         alias &&
         (typeof code !== "string" ||
@@ -499,6 +520,7 @@ export function makeHandler(
       return result(data);
     } catch (e) {
       const knownActions = new Set([
+        "resume",
         "login",
         "family",
         "gate",

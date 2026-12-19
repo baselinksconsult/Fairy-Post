@@ -87,7 +87,7 @@ createServer(async (req, res) => {
       res.writeHead(response.status, Object.fromEntries(response.headers));
       return res.end(await response.text());
     }
-    const direct = /^\/(?:gate|family)\/?$|^\/invite(?:\/.*)?$/.test(path);
+    const direct = /^\/(?:gate|family|guest)\/?$|^\/invite(?:\/.*)?$/.test(path);
     const file = resolve(
       dir,
       "." + (direct ? "/live.html" : path === "/" ? "/index.html" : path),

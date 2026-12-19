@@ -96,6 +96,27 @@ nav a:hover,
 footer a:hover {
   color: var(--brass);
 }
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.guest-entry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 40px;
+  font-size: 14px;
+  font-weight: 600;
+  color: white;
+  background: var(--plumbg);
+}
+.guest-entry:hover {
+  background: #55215f;
+}
 .reset {
   border: 1px solid #64327147;
   border-radius: 40px;
@@ -104,11 +125,44 @@ footer a:hover {
   font-weight: 500;
   min-height: 44px;
 }
-.reset svg {
-  margin-right: 8px;
-}
 .reset span {
-  margin-left: 0.28em;
+  margin-left: 8px;
+}
+@media (max-width: 1140px) {
+  header .reset {
+    padding: 0;
+    width: 44px;
+    justify-content: center;
+  }
+  .reset span {
+    display: none;
+  }
+  .guest-entry {
+    padding-inline: 14px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 940px) {
+  header nav {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  .header-actions {
+    gap: 6px;
+  }
+  .guest-entry {
+    padding-inline: 12px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 390px) {
+  header .signature img {
+    display: none;
+  }
+  header .signature {
+    font-size: 21px;
+  }
 }
 .btn {
   display: inline-flex;
@@ -1304,13 +1358,6 @@ footer {
   .signature img {
     width: 43px;
     height: 43px;
-  }
-  .reset {
-    font-size: 12px;
-    padding: 10px 14px;
-  }
-  .reset span {
-    display: none;
   }
   #home {
     padding-block: 86px 44px;

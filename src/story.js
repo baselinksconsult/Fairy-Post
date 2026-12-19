@@ -839,7 +839,7 @@
     ],
     [
       "What if I lose my invitation?",
-      "Ask the family for help. If you changed browsers, cleared your cookies or lost your phone, the family can reset access and send a replacement link. This retires the earlier link.",
+      "Choose Guest sign in and enter your full name in the browser where you verified your email. If you changed browsers, cleared your cookies or lost your phone, ask the family to reset access and send a replacement link.",
     ],
     [
       "Does it work on Android and iPhone?",

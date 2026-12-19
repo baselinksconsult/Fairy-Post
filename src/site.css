@@ -158,6 +158,13 @@ main{overflow-wrap:anywhere}
 button:disabled{cursor:default;opacity:.65}
 button[aria-busy=true]{cursor:wait}
 .pending{margin:15vh auto 0;text-align:center;max-width:420px;padding:30px}
+.pin.guest-login{max-width:420px;margin:clamp(16px,7vh,72px) auto}
+.guest-login img{width:78px}
+.guest-login label{text-align:left;margin-bottom:7px}
+.guest-login .btn{width:100%;margin-top:14px}
+.guest-login a,.guest-return{color:var(--plum);font-size:14px;font-weight:600;text-underline-offset:4px}
+.guest-login [role=alert]{color:var(--bad);text-align:left;margin:10px 0 0}
+.guest-login [role=alert]:empty{display:none}
 .pending img,.pin img{width:96px;animation:hover 5s ease-in-out infinite}
 .pending h2{font-size:34px;margin:12px auto}
 #camera{text-align:center;padding:16px;margin:14px auto;max-width:480px}

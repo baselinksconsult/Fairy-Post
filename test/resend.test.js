@@ -600,3 +600,100 @@ test("Only confirmed guests see the venue, even with organiser emails off", asyn
     query: () => assert.fail("unexpected organiser email work"),
   });
 });
+
+test("Name sign-in requires the verified email browser, including for shared links", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const env = fixture();
+  let otp;
+  const handler = makeHandler(env, localStore(), {
+    terminal: (_, value) => {
+      otp = value;
+    },
+  });
+  const family = browser(handler),
+    first = browser(handler),
+    second = browser(handler),
+    outsider = browser(handler);
+  await family("login", { role: "family", key: env.FAMILY_KEY });
+  const name = "Amara  Rose";
+  const {
+    guest: { code, id },
+  } = await family("create", { name, allowA: 2, allowK: 1 });
+  const resume = (client, value = "  AMARA rose ") =>
+    client("resume", { name: value });
+  const locked = { locked: true };
+  await first("open", { code });
+  assert.deepEqual(await resume(first), locked);
+  const a = await first("send", {
+    code,
+    channel: "email",
+    email: "first@example.org",
+  });
+  assert.deepEqual(await resume(first), locked);
+  const verified = await first("verify", { code, cid: a.cid, otp });
+  assert.deepEqual(await resume(first), { personalCode: code });
+  assert.deepEqual(await resume(first, "Amara"), locked);
+  assert.deepEqual(await resume(first, ""), locked);
+  await first("rsvp", {
+    code,
+    coming: true,
+    adults: 1,
+    kids: [],
+    notes: "",
+    version: verified.guest.version,
+  });
+  assert.deepEqual(await resume(outsider), locked);
+  await outsider("open", { code });
+  assert.deepEqual(await outsider("resume", { name, code, id }), locked);
+  assert.deepEqual(await resume(outsider, "Unknown"), locked);
+  const { group } = await family("createGroup", {
+    capacity: 1,
+    allowA: 1,
+    allowK: 1,
+  });
+  await second("open", { code: group.code });
+  const b = await second("send", {
+    code: group.code,
+    name: "Amara Rose",
+    email: "second@example.org",
+    phone: "08030001234",
+    channel: "email",
+  });
+  const shared = await second("verify", { code: group.code, cid: b.cid, otp });
+  await family("closeGroup", { code: group.code });
+  assert.ok(shared.personalCode);
+  assert.notEqual(shared.personalCode, code);
+  assert.deepEqual(await resume(second), { personalCode: shared.personalCode });
+  assert.deepEqual(await resume(first), { personalCode: code });
+  assert.ok((await first("open", { code })).guest.rsvp.coming);
+  await family("reset", { id });
+  assert.deepEqual(await resume(first), locked);
+  t.mock.timers.tick(86400001);
+  assert.deepEqual(await resume(second), locked);
+});
+
+test("A duplicate name on one browser never chooses the wrong pass and guesses are limited", async () => {
+  const env = fixture();
+  let otp;
+  const handle = makeHandler(env, localStore(), {
+    terminal: (_, n) => {
+      otp = n;
+    },
+  });
+  const family = browser(handle),
+    client = browser(handle);
+  await family("login", { role: "family", key: env.FAMILY_KEY });
+  for (const email of ["one@example.org", "two@example.org"]) {
+    const {
+      guest: { code },
+    } = await family("create", { name: "Jo Doe", allowA: 1, allowK: 0 });
+    await client("open", { code });
+    const { cid } = await client("send", { channel: "email", code, email });
+    await client("verify", { code, cid, otp });
+  }
+  assert.deepEqual(await client("resume", { name: "Jo Doe" }), {
+    locked: true,
+  });
+  for (let n = 0; n < 11; n++) await client("resume", { name: "Other" });
+  await client("resume", { name: "Other" }, 429);
+});

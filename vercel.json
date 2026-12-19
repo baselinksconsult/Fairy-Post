@@ -51,6 +51,10 @@
       "destination": "/live.html"
     },
     {
+      "source": "/guest",
+      "destination": "/live.html"
+    },
+    {
       "source": "/gate",
       "destination": "/live.html"
     }
