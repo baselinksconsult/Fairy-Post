@@ -202,3 +202,9 @@ button[aria-busy=true]{cursor:wait}
 .shared-item{padding:14px 0;border-top:1px solid var(--line)}
 .shared-item input{font-size:14px;margin:14px 0}
 .shared-item .back{margin:0}
+.shared-item details{margin:0 0 14px}
+.shared-item summary{cursor:pointer;font-weight:600;font-size:14px}
+.msg{overflow-wrap:anywhere}
+.copy-dialog{width:min(92vw,520px);margin:auto;color:inherit}
+.copy-dialog::backdrop{background:rgba(35,15,42,.45)}
+.copy-dialog textarea{margin:12px 0;overflow-wrap:anywhere}

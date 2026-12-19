@@ -999,15 +999,24 @@ function show(r) {
 }
 /* ---------- family room ---------- */
 const invitationURL = (g) => location.origin + "/invite/" + g.code;
-const invitationText = (g) =>
-  "Hello " +
-  g.name.split(" ")[0] +
-  ", a little fairy has a letter for you. You're invited to " +
-  S.invitation.name +
-  "’s " +
-  S.invitation.title +
-  ". Open your personal invitation and keep this link private. " +
-  invitationURL(g);
+function invitationText(g) {
+  const url = invitationURL(g);
+  const letter = S.invitationLetter;
+  if (letter)
+    return letter.includes("{link}")
+      ? letter.replaceAll("{link}", url)
+      : letter + "\n\n" + url;
+  const hello = g.name ? "Hello " + g.name.split(" ")[0] : "Hello little fairy";
+  return (
+    hello +
+    ", a little fairy has a letter for you. You're invited to " +
+    S.invitation.name +
+    "’s " +
+    S.invitation.title +
+    ". Open your personal invitation and keep this link private. " +
+    url
+  );
+}
 function attendees(adults, children) {
   return (
     adults +
@@ -1120,7 +1129,8 @@ function sharedLinks() {
  ${
    !g.closed && g.used < g.capacity
      ? `<input readonly aria-label="Shared link ${groups.length - i}" value="${esc(invitationURL(g))}">
- <div class="row"><button class="btn" data-share="${g.code}">Copy link</button><button class="back" data-close-group="${g.code}">Close link</button></div>`
+ <details><summary>Preview letter</summary><div class="msg">${esc(invitationText(g))}</div></details>
+ <div class="row"><button class="btn" data-share-letter="${g.code}">Copy letter</button><button class="btn ghost" data-share="${g.code}">Copy link</button><button class="back" data-close-group="${g.code}">Close link</button></div>`
      : ""
  }</section>`,
      )
@@ -1146,9 +1156,13 @@ function wireSharedLinks(copy) {
       family();
       $("#shared-list input")?.select();
       $("#shared-list")?.scrollIntoView({ block: "nearest" });
-      notice("Shared link created. Copy it to invite your guests.");
+      notice("Shared link created. Copy the letter to share it with your guests.");
     });
   };
+  fb.querySelectorAll("[data-share-letter]").forEach(
+    (b) =>
+      (b.onclick = () => copy(invitationText({ code: b.dataset.shareLetter }), b)),
+  );
   fb.querySelectorAll("[data-share]").forEach(
     (b) =>
       (b.onclick = () => copy(invitationURL({ code: b.dataset.share }), b)),
@@ -1269,7 +1283,16 @@ function family() {
       await navigator.clipboard.writeText(t);
       b.textContent = "Copied";
     } catch (e) {
-      window.prompt("Copy the message", t);
+      // A single-line prompt loses the paragraphs when copying manually.
+      const dialog = document.createElement("dialog");
+      dialog.className = "card box copy-dialog";
+      dialog.innerHTML = '<label for="copy-message">Select and copy your message</label><textarea readonly id="copy-message" rows="9"></textarea><form method="dialog"><button class="btn">Done</button></form>';
+      const field = dialog.querySelector("textarea");
+      field.value = t;
+      dialog.onclose = () => dialog.remove();
+      document.body.append(dialog);
+      dialog.showModal();
+      field.select();
     }
     setTimeout(() => (b.textContent = label), 1800);
   };

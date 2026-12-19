@@ -55,6 +55,8 @@ export function makeHandler(
   if (store === postgres && provider !== providers)
     throw new Error("Custom delivery is only available with a test store.");
   const { invitation, directions, messages } = eventSettings(env);
+  // Vercel and local .env files may use literal backslash-n for paragraph breaks.
+  const invitationLetter = env.INVITATION_LETTER?.replaceAll("\\n", "\n").trim();
   const ttl = 1000 * setting(env.OTP_EXPIRY_SECONDS, 600, 1, 600);
   const cooldown =
     1000 * setting(env.OTP_RESEND_COOLDOWN_SECONDS, 60, 60, 3600);
@@ -234,7 +236,12 @@ export function makeHandler(
           return result(await db({ action, groupCode: code }));
         }
         if (action === "family")
-          return result({ ...(await db({ action })), invitation, messages });
+          return result({
+            ...(await db({ action })),
+            invitation,
+            messages,
+            invitationLetter,
+          });
         if (action === "contact")
           return result(
             await db({
