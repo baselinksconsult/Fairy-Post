@@ -16,7 +16,12 @@ export function database(env) {
 }
 const sharedSchema =
   "CREATE TABLE IF NOT EXISTS fp_shared(code text PRIMARY KEY, body jsonb NOT NULL)";
+export const invitationSchema = `CREATE TABLE IF NOT EXISTS fp_invitation_settings (
+  id integer PRIMARY KEY CHECK (id = 1),
+  body jsonb NOT NULL
+)`;
 export const schema = `
+${invitationSchema};
 ${sharedSchema};
 CREATE TABLE IF NOT EXISTS fp_guest (
  id text PRIMARY KEY, body jsonb NOT NULL

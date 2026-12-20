@@ -79,3 +79,81 @@ test("Shared and personal letters use the selected URL and preserve paragraphs",
     "A special letter\n\nhttps://example.test/invite/shared",
   );
 });
+
+test("Guest login shows only opted-in party details before expiry", async () => {
+  const invitation = {
+    name: "A",
+    title: "Garden Party",
+    occasion: "Birthday\nSunday at 2pm",
+  };
+  const heading = async (
+    showOnGuestLogin,
+    expires = "2099-01-01T00:00:00Z",
+  ) => {
+    const handler = makeHandler(
+      {
+        INVITE_EXPIRES_AT: expires,
+        INVITATION_LETTER: "Private link {link}",
+        VENUE_ADDRESS: "Private address",
+        VENUE_MAP: "https://example.org/location",
+        FAIRY_EVENT_JSON: JSON.stringify({
+          invitation: { ...invitation, extra: "hidden" },
+          directions: "Private directions",
+          messages: [["Note", "Family only"]],
+          showOnGuestLogin,
+        }),
+      },
+      () => assert.fail("No guest list access needed"),
+    );
+    const response = await handler(
+      new Request("https://example.test/api/fairy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "guestEvent" }),
+      }),
+    );
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  assert.deepEqual(await heading(true), { invitation });
+  assert.deepEqual(await heading(undefined), { invitation: null });
+  assert.deepEqual(await heading("true"), { invitation: null });
+  assert.deepEqual(await heading(true, "2020-01-01T00:00:00Z"), {
+    invitation: null,
+  });
+});
+
+test("The stored event and its family letter load together and respect configured overrides", async () => {
+  const { eventReader } = await import("../server/event.js");
+  const invitation = { name: "A", title: "Tea Party", occasion: "Birthday" };
+  const body = {
+    invitation,
+    directions: "",
+    messages: [],
+    invitationLetter: "Garden {link}",
+    showOnGuestLogin: true,
+  };
+  let calls = 0;
+  const pool = () => ({
+    query: async () => {
+      calls++;
+      return { rows: [{ body }] };
+    },
+  });
+  const read = eventReader({ INVITATION_LETTER: "Previous" }, pool);
+  const [a, b] = await Promise.all([read(), read()]);
+  assert.equal(calls, 1);
+  assert.deepEqual(a, body);
+  assert.deepEqual(b, body);
+  const override = eventReader(
+    {
+      FAIRY_EVENT_JSON: JSON.stringify({
+        ...body,
+        invitation: { ...invitation, name: "B" },
+      }),
+    },
+    pool,
+  );
+  assert.equal((await override()).invitation.name, "B");
+  assert.equal(calls, 1);
+});

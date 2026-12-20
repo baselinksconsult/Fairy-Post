@@ -259,7 +259,7 @@ function guest() {
     return;
   }
   if (s === "inv") {
-    box.innerHTML = `<div class="inv"><p class="kicker" style="margin-top:18px">YOU'RE INVITED TO</p><img src="/a/m.svg" alt="The Winged M"><div class="name">${esc(letter.invitation.name)}</div><h2>${esc(letter.invitation.title)}</h2><p class="meta" style="color:var(--goldt);letter-spacing:.12em;font-weight:600;font-size:13px">${esc(letter.invitation.occasion.toUpperCase())}</p><p class="mut">Come as you are. Wings are waiting at the gate. The address is shared once you RSVP.</p><button class="btn" id="acc">Accept the fairy's invitation</button></div>`;
+    box.innerHTML = `<div class="inv"><p class="kicker" style="margin-top:18px">YOU'RE INVITED TO</p><img src="/a/m.svg" alt="The Winged M">${partyHeading(letter.invitation)}<p class="mut">Come as you are. Wings are waiting at the gate. The address is shared once you RSVP.</p><button class="btn" id="acc">Accept the fairy's invitation</button></div>`;
     $("#acc").onclick = (e) => {
       if (g.device) {
         G.step = "rsvp";
@@ -660,6 +660,15 @@ function rsvp(g) {
   };
   draw();
 }
+function partyHeading(invitation, compact = false) {
+  const { name, title, occasion } = invitation;
+  if (!occasion && compact) return "";
+  const heading = occasion ? name + "’s" : name;
+  return `<div class="party-heading${compact ? " compact" : ""}">
+    <h2><span class="name">${esc(heading)}</span> ${esc(title)}</h2>
+    ${occasion ? `<p class="party-date">${esc(occasion)}</p>` : ""}
+  </div>`;
+}
 function venueCard({ venue, map, directions }) {
   const address = venue || (!directions && !map
     ? "Please contact the family for directions to the venue."
@@ -675,7 +684,7 @@ async function pass() {
   const g = cur();
   stopPass();
   if (g.rsvp && !g.rsvp.coming) {
-    box.innerHTML = `<div class="card panel" style="text-align:center;margin-top:30px"><h2 style="font-size:38px">You let the family know</h2><p class="mut">Your reply: can't come.</p><div class="row" style="justify-content:center"><button class="btn ghost" id="ch">Change my reply</button><button class="btn" id="tw">Make a wish</button></div></div>`;
+    box.innerHTML = `<div class="card panel" style="text-align:center;margin-top:30px"><h2 style="font-size:38px">You let the family know</h2>${partyHeading(letter.invitation, true)}<p class="mut">Your reply: can't come.</p><div class="row" style="justify-content:center"><button class="btn ghost" id="ch">Change my reply</button><button class="btn" id="tw">Make a wish</button></div></div>`;
     $("#ch").onclick = () => {
       G.step = "rsvp";
       rsvp(g);
@@ -687,6 +696,7 @@ async function pass() {
     return;
   }
   box.innerHTML = `<p class="kicker" style="margin-top:20px">YOUR FAIRY PASS</p><h2>You're on the list</h2>
+ ${partyHeading(letter.invitation, true)}
  ${venueCard(letter)}
  <div class="card pass"><div class="row"><div style="text-align:left"><span class="mut small">Family number</span><div class="famno">${String(g.no).padStart(2, "0")}</div></div><div style="text-align:right"><b>${esc(g.name)}</b><div class="mut small">${g.rsvp.adults} grown-up${g.rsvp.adults === 1 ? "" : "s"}</div></div></div>
  <div class="qr" id="qr"></div><div class="timer"><i id="tb" style="width:100%"></i></div><p class="mut small" style="margin:8px 0 0">Live pass · changes every 20 seconds · works once at the gate</p>
@@ -1413,9 +1423,9 @@ function guestSignIn() {
   document.title = "Guest sign in · The Fairy Post";
   box.innerHTML = `<form class="card pin guest-login" id="guest-login">
     <img src="/a/m.svg" alt="">
-    <p class="kicker">THE FAIRY POST</p>
-    <h2>Welcome back</h2>
-    <p class="mut">Enter your full name to view your RSVP on the browser where you verified your email.</p>
+    <p class="kicker">GUEST SIGN IN</p>
+    <div id="guest-party" aria-live="polite"><h2>Welcome back</h2></div>
+    <p class="mut">Use the same browser you used to verify your email.</p>
     <label for="guest-name">Full name</label>
     <input id="guest-name" maxlength="100" required autocomplete="name" autocapitalize="words" placeholder="Name on your invitation" aria-describedby="guest-error">
     <p id="guest-error" class="small" role="alert"></p>
@@ -1424,6 +1434,13 @@ function guestSignIn() {
     <a href="/">Back to The Fairy Post</a>
   </form>`;
   const form = $("#guest-login");
+  const heading = $("#guest-party");
+  api("guestEvent")
+    .then(({ invitation }) => {
+      if (invitation?.occasion)
+        heading.innerHTML = partyHeading(invitation, true);
+    })
+    .catch(() => {}); // Sign-in still works if the optional heading cannot load.
   const field = $("#guest-name");
   const error = $("#guest-error");
   field.oninput = () => {

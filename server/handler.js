@@ -6,7 +6,7 @@ import { deliver } from "./dispatch.js";
 import { throttle, proofKey, digest } from "./otp.js";
 import { drain } from "./notifications.js";
 import { issue } from "./state.js";
-import { eventSettings } from "./event.js";
+import { eventReader } from "./event.js";
 import { guestMissingSettings, staffMissingSettings } from "./config.js";
 const random = () => randomBytes(18).toString("hex");
 const equal = (left, right) => {
@@ -54,9 +54,10 @@ export function makeHandler(
 ) {
   if (store === postgres && provider !== providers)
     throw new Error("Custom delivery is only available with a test store.");
-  const { invitation, directions, messages } = eventSettings(env);
-  // Vercel and local .env files may use literal backslash-n for paragraph breaks.
-  const invitationLetter = env.INVITATION_LETTER?.replaceAll("\\n", "\n").trim();
+  const getEvent = eventReader(
+    env,
+    store === postgres && env.DATABASE_URL ? () => database(env) : null,
+  );
   const ttl = 1000 * setting(env.OTP_EXPIRY_SECONDS, 600, 1, 600);
   const cooldown =
     1000 * setting(env.OTP_RESEND_COOLDOWN_SECONDS, 60, 60, 3600);
@@ -130,6 +131,14 @@ export function makeHandler(
         };
       }
       ({ action, role, code, id, version, kids, adults, text } = b);
+      // Public sign-in can display the event heading only when explicitly enabled.
+      if (action === "guestEvent") {
+        if (until && Date.now() >= until) return result({ invitation: null });
+        const event = await getEvent();
+        return result({
+          invitation: event.showOnGuestLogin ? event.invitation : null,
+        });
+      }
       const familyActions = new Set([
         "createGroup",
         "closeGroup",
@@ -235,13 +244,15 @@ export function makeHandler(
             issue("Invalid shared link.");
           return result(await db({ action, groupCode: code }));
         }
-        if (action === "family")
+        if (action === "family") {
+          const { invitation, messages, invitationLetter } = await getEvent();
           return result({
             ...(await db({ action })),
             invitation,
             messages,
             invitationLetter,
           });
+        }
         if (action === "contact")
           return result(
             await db({
@@ -504,14 +515,15 @@ export function makeHandler(
       )
         defer(drain(env, database(env)).catch(() => {}));
       const g = data.guest;
-      if (g) data.invitation = invitation;
+      const event = g ? await getEvent() : null;
+      if (g) data.invitation = event.invitation;
       if (g?.device && g.rsvp?.coming) {
         const expires = Date.now() + 180000;
         const sig = sign(
           ["renew", device, g.id, g.passVersion, expires].join(":"),
         );
         data.ticket = [g.id, g.passVersion, expires, sig].join(".");
-        data.directions = directions;
+        data.directions = event.directions;
         data.venue = env.VENUE_ADDRESS?.trim() || "";
         data.map = /^https:\/\/[^\s]+$/i.test(env.VENUE_MAP || "")
           ? env.VENUE_MAP

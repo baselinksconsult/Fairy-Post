@@ -26,7 +26,7 @@ Keep the child’s details, location and message text out of Git. For local deve
 {"invitation":{"name":"","title":"","occasion":""},"directions":"","messages":[["",""]]}
 ~~~
 
-Fill in the event text privately. Each message is a pair containing its heading and text. For a deployment, set **FAIRY_EVENT_JSON** in Vercel to the complete contents of that private file. Keep it server-side. The connected development server also accepts this value through .env.local. Without a configuration, new checkouts use generic invitation copy and empty directions. Set the venue and map separately.
+Fill in the event text privately. Each message is a pair containing its heading and text. For a deployment, set **FAIRY_EVENT_JSON** in Vercel to the complete contents of that private file. Keep it server-side. The connected development server also accepts this value through .env.local. When FAIRY_EVENT_JSON is empty, the deployed site reads the optional private fp_invitation_settings row with id 1. Its body uses the same JSON structure and can include invitationLetter with a {link} placeholder. Event-specific letter text takes precedence over INVITATION_LETTER. A boolean showOnGuestLogin set to true displays only the invitation name, title and occasion on /guest until the invitation expires. Keep the address and map out of those fields. The server caches the event for one minute. Without a configuration, new checkouts use generic invitation copy and empty directions. Set the venue and map separately.
 
 ## Run locally
 
