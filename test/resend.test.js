@@ -532,6 +532,89 @@ test("One shared link supports 50 independent email verifications and rejects th
   );
 });
 
+test("Family totals cross 61 with distinct shared registrations, edits and partial check-in", async () => {
+  const env = fixture();
+  let otp;
+  const handler = makeHandler(env, localStore(), {
+    terminal: (_, value) => {
+      otp = value;
+    },
+  });
+  const family = browser(handler);
+  const gate = browser(handler);
+  await family("login", { role: "family", key: env.FAMILY_KEY });
+  await gate("login", { role: "gate", key: env.GATE_PIN });
+  const {
+    group: { code },
+  } = await family("createGroup", {
+    capacity: 500,
+    allowA: 2,
+    allowK: 2,
+  });
+  const checkpoints = new Set([61, 62, 100, 200, 500]);
+  const ids = new Set();
+  for (let n = 1; n <= 500; n++) {
+    const call = browser(
+      handler,
+      "192.0." + Math.floor(n / 250) + "." + ((n % 250) + 1),
+    );
+    await call("open", { code });
+    const { cid } = await call("send", {
+      name: "Synthetic Family " + n,
+      email: "family" + n + "@example.org",
+      phone: "0803000" + (1000 + n),
+      code,
+      channel: "email",
+    });
+    const { personalCode, guest } = await call("verify", { code, cid, otp });
+    assert.equal(guest.no, n);
+    ids.add(guest.id);
+    if (n === 62) {
+      const { totals } = await family("family");
+      assert.equal(totals.registered, 62);
+      assert.equal(totals.replied, 61);
+    }
+    const reply = {
+      code: personalCode,
+      version: guest.version,
+      adults: 2,
+      kids: ["Child"],
+      coming: n !== 2,
+      notes: "",
+    };
+    const saved = await call("rsvp", reply);
+    if (n === 1) {
+      await gate("admit", {
+        id: guest.id,
+        version: saved.guest.version,
+        adults: 1,
+        kids: [],
+      });
+    }
+    if (n === 3) {
+      await call("rsvp", { ...reply, version: saved.guest.version, adults: 1 });
+    }
+    if (!checkpoints.has(n)) continue;
+    const { totals, guests, groups } = await family("family");
+    assert.equal(groups[0].used, n);
+    assert.equal(guests.length, n);
+    assert.equal(ids.size, n);
+    assert.deepEqual(new Set(guests.map((g) => g.id)), ids);
+    assert.equal(new Set(guests.map((g) => g.code)).size, n);
+    assert.deepEqual(totals, {
+      registered: n,
+      opened: n,
+      replied: n,
+      confirmed: n - 1,
+      declined: 1,
+      adults: 2 * (n - 1) - 1,
+      children: n - 1,
+      attendees: 3 * (n - 1) - 1,
+      checkedIn: 1,
+    });
+  }
+});
+
 test("Only confirmed guests see the venue, even with organiser emails off", async () => {
   const env = {
     ...fixture(),

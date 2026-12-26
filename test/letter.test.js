@@ -52,6 +52,54 @@ test("Only the family response includes the private sharing letter", async () =>
   }
 });
 
+test("Family polling refreshes full totals during a note draft without rebuilding the form", async () => {
+  const src = readFileSync("src/app.js", "utf8");
+  const note = { value: "Unsent note" };
+  const cards = {},
+    detail = {};
+  const context = {
+    epoch: 1,
+    active: () => "family",
+    G: { tab: "over" },
+    S: { totals: { registered: 61, replied: 61 } },
+    document: { activeElement: note },
+    $: (selector) =>
+      ({ "#tt": note, ".kpis": cards, ".kpis + p": detail })[selector],
+    family: () => assert.fail("Replaced a form being edited"),
+    api: async () => ({
+      guests: [{ id: "one visible result" }],
+      totals: {
+        registered: 62,
+        opened: 62,
+        replied: 62,
+        confirmed: 61,
+        declined: 1,
+        adults: 80,
+        children: 62,
+        attendees: 142,
+        checkedIn: 1,
+      },
+    }),
+  };
+  const load = vm.runInNewContext(
+    src.slice(
+      src.indexOf("async function loadStaff("),
+      src.indexOf("function logout("),
+    ) +
+      src.slice(
+        src.indexOf("function paintFamilyTotals("),
+        src.indexOf("function family()"),
+      ) +
+      "\nloadStaff",
+    context,
+  );
+  await load("family");
+  assert.match(cards.innerHTML, /<b>62<small[^>]*> \/ 62</);
+  assert.match(detail.textContent, /61 accepted · 1 declined · 0 awaiting/);
+  assert.equal(context.S.totals.attendees, 142);
+  assert.equal(note.value, "Unsent note");
+});
+
 test("Shared and personal letters use the selected URL and preserve paragraphs", () => {
   const src = readFileSync("src/app.js", "utf8");
   const S = { invitation: { name: "Sample", title: "Garden" } };

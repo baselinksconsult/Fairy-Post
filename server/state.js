@@ -124,6 +124,32 @@ function visible(g, role) {
     });
   return data;
 }
+// Count each guest record once, before any presentation filters or pagination.
+function familyTotals(list) {
+  const totals = {
+    registered: list.length,
+    opened: 0,
+    replied: 0,
+    confirmed: 0,
+    declined: 0,
+    adults: 0,
+    children: 0,
+    attendees: 0,
+    checkedIn: 0,
+  };
+  for (const g of list) {
+    if (g.openedAt || g.status >= 1) totals.opened++;
+    if (g.rsvp?.coming === false) totals.declined++;
+    if (g.rsvp?.coming !== true) continue;
+    totals.confirmed++;
+    totals.adults += g.rsvp.adults;
+    totals.children += g.rsvp.kids.length;
+    if (g.status === 3) totals.checkedIn++;
+  }
+  totals.replied = totals.confirmed + totals.declined;
+  totals.attendees = totals.adults + totals.children;
+  return totals;
+}
 function transition(list, events, input, now, limit) {
   const { action, device, code, id } = input;
   let g = list.find((row) => row.id === id);
@@ -168,6 +194,7 @@ function transition(list, events, input, now, limit) {
     const rows = events.slice().reverse();
     return {
       data: {
+        totals: familyTotals(list),
         guests: list.map((row) => visible(row, "family")),
         log: rows.map(({ t, at, x }) => ({ t, at, x })),
         wishes: rows

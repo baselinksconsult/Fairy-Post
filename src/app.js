@@ -172,21 +172,23 @@ async function loadStaff(role, force = false) {
   const response = await api(role);
   if (start !== epoch || active() !== role) return;
   if (role === "family") {
-    const changed = JSON.stringify(response) !== JSON.stringify(S);
     G.famOK = true;
+    if (!force && JSON.stringify(response) === JSON.stringify(S)) return;
+    // Keep the latest data even while a form or the mobile menu is open.
+    S = response;
+    const note = $("#tt");
+    if (!force && note && (note.value || note === document.activeElement)) {
+      paintFamilyTotals();
+      return;
+    }
     if (
       !force &&
-      (!changed ||
-        ["new", "msgs"].includes(G.tab) ||
+      (["new", "msgs"].includes(G.tab) ||
         (G.tab === "groups" &&
           ($("#group-form")?.contains(document.activeElement) ||
-            $("#group-form")?.dataset.edited)) ||
-        $('#family-menu[aria-expanded="true"]') ||
-        $("#tt")?.value ||
-        $("#tt") === document.activeElement)
+            $("#group-form")?.dataset.edited)))
     )
       return;
-    S = response;
     family();
   } else {
     G.gateOK = true;
@@ -806,17 +808,6 @@ function wish(g) {
 }
 
 /* ---------- gate ---------- */
-function counts() {
-  const c = S.guests.filter((g) => g.rsvp && g.rsvp.coming);
-  return {
-    kidsIn: S.guests.reduce((a, g) => a + g.inK.length, 0),
-    kids: c.reduce((a, g) => a + g.rsvp.kids.length, 0),
-    adIn: S.guests.reduce((a, g) => a + g.inA, 0),
-    ad: c.reduce((a, g) => a + g.rsvp.adults, 0),
-    famIn: S.guests.filter((g) => g.status === 3).length,
-    fam: c.length,
-  };
-}
 let cameraOpen = false,
   cameraStream,
   frameTimer,
@@ -1227,17 +1218,22 @@ function wireSharedLinks(copy) {
       }),
   );
 }
+function paintFamilyTotals() {
+  const {
+    registered, opened, replied, confirmed, declined, adults, children, checkedIn,
+  } = S.totals;
+  $(".kpis").innerHTML = `<div class="card kpi"><b>${replied}<small class="mut" style="font-size:16px"> / ${registered}</small></b><span>Replied</span><div class="bar"><i style="width:${registered ? (replied / registered) * 100 : 0}%"></i></div></div><div class="card kpi"><b>${children}</b><span>Little fairies coming</span></div><div class="card kpi"><b>${adults}</b><span>Grown-ups coming</span></div><div class="card kpi"><b>${checkedIn}<small class="mut" style="font-size:16px"> / ${confirmed}</small></b><span>Families arrived</span><div class="bar"><i style="width:${confirmed ? (checkedIn / confirmed) * 100 : 0}%"></i></div></div>`;
+  $(".kpis + p").textContent = registered
+    ? `${opened} opened · ${confirmed} accepted · ${declined} declined · ${registered - replied} awaiting a reply`
+    : "Your guest list is empty. Choose Shared links for a group or New letter for one guest.";
+}
 function family() {
   if (!G.famOK) {
     fb.innerHTML = `<form class="card pin" id="ff"><img src="/a/m.svg" alt=""><p class="kicker">THE FAIRY POST</p><h2 style="font-size:38px;margin:8px 0">The Family Room</h2><p class="mut">Enter the family key.</p><input id="fk" required type="password" autocapitalize="none" style="text-align:center;font-size:24px;letter-spacing:.2em" aria-label="Family key"><button class="btn" style="width:100%;margin-top:12px">Come in</button></form>`;
     $("#ff").onsubmit = (e) => signIn(e, "family", $("#fk").value.trim());
     return;
   }
-  const c = counts(),
-    inv = S.guests.length,
-    op = S.guests.filter((g) => g.openedAt || g.status >= 1).length,
-    rs = S.guests.filter((g) => g.status >= 2).length,
-    blocked = S.log.filter((l) => l.x).length;
+  const blocked = S.log.filter((l) => l.x).length;
   const tabs = [
     ["over", "Summary"],
     ["guests", "Guests"],
@@ -1249,8 +1245,8 @@ function family() {
   ];
   let body = "";
   if (G.tab === "over")
-    body = `<div class="kpis"><div class="card kpi"><b>${rs}<small class="mut" style="font-size:16px"> / ${inv}</small></b><span>Replied</span><div class="bar"><i style="width:${inv ? (rs / inv) * 100 : 0}%"></i></div></div><div class="card kpi"><b>${c.kids}</b><span>Little fairies coming</span></div><div class="card kpi"><b>${c.ad}</b><span>Grown-ups coming</span></div><div class="card kpi"><b>${c.famIn}<small class="mut" style="font-size:16px"> / ${c.fam}</small></b><span>Families arrived</span><div class="bar"><i style="width:${c.fam ? (c.famIn / c.fam) * 100 : 0}%"></i></div></div></div>
- <p class="mut small">${inv ? op + " opened · " + c.fam + " accepted · " + (rs - c.fam) + " declined · " + (inv - rs) + " awaiting a reply" : "Your guest list is empty. Choose Shared links for a group or New letter for one guest."}</p>
+    body = `<div class="kpis"></div>
+ <p class="mut small"></p>
  <div class="grid2"><div class="card box"><h3>Food notes</h3>${
    S.guests
      .filter((g) => g.rsvp && g.rsvp.notes)
@@ -1321,6 +1317,7 @@ function family() {
     else button.removeAttribute("aria-current");
   }
   $("#family-content").innerHTML = body;
+  if (G.tab === "over") paintFamilyTotals();
   const copy = async (t, b) => {
     const label = b.textContent;
     try {
@@ -1428,7 +1425,10 @@ function family() {
           allowA: a,
           allowK: k,
         });
-        S.guests.push(g);
+        if (!S.guests.some((guest) => guest.id === g.id)) {
+          S.guests.push(g);
+          S.totals.registered++;
+        }
         nf.reset();
         if (!$("#nout")) return;
         updateEmailField();
@@ -1493,6 +1493,7 @@ function guestSignIn() {
 async function route() {
   const start = ++epoch;
   clearTimeout(poll);
+  poll = undefined;
   stopPass();
 
   const role = active();
@@ -1513,8 +1514,17 @@ async function route() {
     }
     return;
   }
+  if (role === "family") {
+    document.onvisibilitychange = () => {
+      if (!document.hidden && poll && start === epoch) {
+        clearTimeout(poll);
+        refresh();
+      }
+    };
+  }
   async function refresh(force = false) {
     if (start !== epoch) return;
+    poll = undefined;
     try {
       if (force || !document.hidden) await loadStaff(role, force);
     } catch (err) {
