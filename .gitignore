@@ -4,6 +4,8 @@ node_modules/
 dist/
 .vercel/
 *.log
-!.env.example
 src/a/thumb.jpg
 .neon
+/vendor-integration/
+*.tmp
+*.bak

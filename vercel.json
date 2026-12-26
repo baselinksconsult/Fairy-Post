@@ -4,6 +4,9 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "functions": {
+    "api/vendors.js": {
+      "maxDuration": 60
+    },
     "api/fairy.js": {
       "maxDuration": 60
     },
@@ -42,6 +45,22 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/vendors",
+      "destination": "/vendor/index.html"
+    },
+    {
+      "source": "/vendors/manage",
+      "destination": "/vendor/index.html"
+    },
+    {
+      "source": "/vendors/pass",
+      "destination": "/vendor/index.html"
+    },
+    {
+      "source": "/planner",
+      "destination": "/vendor/index.html"
+    },
     {
       "source": "/invite/:path*",
       "destination": "/live.html"

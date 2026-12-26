@@ -3,6 +3,7 @@ import { drain, reconcile } from "../server/notifications.js";
 import { resumePending } from "../server/dispatch.js";
 import { timingSafeEqual } from "node:crypto";
 import { database } from "../server/database.js";
+import { retryVendorEmails } from "../server/vendors.js";
 // Called from the private Apps Script trigger. No guest browser uses this endpoint.
 export async function sync(request, env = process.env, pool = null) {
   const reply = (data, status = 200) =>
@@ -28,6 +29,7 @@ export async function sync(request, env = process.env, pool = null) {
           resumePending(env, db),
           reconcile(db),
           drain(env, db),
+          retryVendorEmails(env),
         ]),
       );
     }

@@ -9,9 +9,10 @@
   "scripts": {
     "build": "node scripts/build.js",
     "check:email": "node scripts/check-email.js",
+    "check:vendors": "node scripts/check-vendors.js",
     "dev": "node scripts/dev.js --local-test",
     "start": "node scripts/dev.js --connected",
-    "test": "node --test",
+    "test": "node --test \"test/**/*.test.js\"",
     "setup": "node scripts/setup.js",
     "connected": "node scripts/dev.js --connected",
     "migrate": "node scripts/migrate.js",

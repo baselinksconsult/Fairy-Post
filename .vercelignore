@@ -6,3 +6,12 @@ dist/
 *.log
 test/
 src/a/thumb.jpg
+vendor-integration/
+.neon
+*.tmp
+*.bak
+environment.example
+scripts/dev.js
+scripts/local.js
+scripts/load*.js
+scripts/check-connected.js

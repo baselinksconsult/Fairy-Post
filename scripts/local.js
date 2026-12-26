@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+import { vendorTransition, vendorError } from "../server/vendor-state.js";
 import { existsSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 
 import { sharedTransition, groupSummary } from "../server/shared.js";
@@ -62,3 +64,27 @@ export const terminalOtp = {
     );
   },
 };
+
+export function memoryVendors() {
+  const uid = () => randomBytes(16).toString("hex");
+  let companies = [];
+  const limits = new Map();
+  return (cmd) => {
+    const copy = structuredClone(companies);
+    const out = vendorTransition(
+      copy,
+      cmd,
+      Date.now(),
+      uid,
+      (key, max, seconds) => {
+        let c = limits.get(key);
+        if (!c || c.end < Date.now())
+          limits.set(key, (c = { end: Date.now() + seconds * 1000, count: 0 }));
+        if (++c.count > max)
+          vendorError("Please wait before trying again.", 429);
+      },
+    );
+    companies = copy;
+    return structuredClone(out);
+  };
+}

@@ -1,5 +1,6 @@
 import { getRedis } from "../lib/redis.js";
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
+import { equal, signWith, staffSession, validStaff } from "./staff.js";
 import { postgres, database } from "./database.js";
 import { providers, channels, enabled } from "./delivery.js";
 import { deliver } from "./dispatch.js";
@@ -9,11 +10,6 @@ import { issue } from "./state.js";
 import { eventReader } from "./event.js";
 import { guestMissingSettings, staffMissingSettings } from "./config.js";
 const random = () => randomBytes(18).toString("hex");
-const equal = (left, right) => {
-  const a = Buffer.from(String(left)),
-    b = Buffer.from(String(right));
-  return a.length === b.length && timingSafeEqual(a, b);
-};
 export async function google(cmd, env) {
   if (
     !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(
@@ -65,11 +61,7 @@ export function makeHandler(
   const until = env.INVITE_EXPIRES_AT
     ? Date.parse(env.INVITE_EXPIRES_AT)
     : null;
-  const sign = (value) =>
-    createHmac("sha256", env.SESSION_SECRET)
-      .update(value)
-      .digest("base64url")
-      .slice(0, 28);
+  const sign = signWith(env.SESSION_SECRET);
   const db = (cmd) => store(cmd, env);
   return async (request) => {
     const headers = new Headers({
@@ -197,15 +189,6 @@ export function makeHandler(
         );
       const staff = role === "family" || role === "gate";
       const staffKey = role === "family" ? env.FAMILY_KEY : env.GATE_PIN;
-      const staffSig = (role, exp) =>
-        sign(
-          "staff:" +
-            role +
-            ":" +
-            exp +
-            ":" +
-            (role === "family" ? env.FAMILY_KEY : env.GATE_PIN),
-        );
       if (staff && action === "logout") {
         setCookie(role, "", 0);
         return result({});
@@ -219,12 +202,11 @@ export function makeHandler(
         if (typeof b.key !== "string" || !equal(b.key, staffKey))
           issue("Incorrect key or PIN.", 401);
         const exp = Date.now() + 8 * 3600000;
-        setCookie(role, exp + "." + staffSig(role, exp), 28800);
+        setCookie(role, staffSession(env, role, exp), 28800);
         return result({});
       }
       const requireRole = (r) => {
-        const [expires, sig] = (cookies["fp_" + r] || "").split(".");
-        if (!(Number(expires) > Date.now() && equal(sig, staffSig(r, expires))))
+        if (!validStaff(env, r, cookies["fp_" + r]))
           issue("Please sign in again.", 401);
       };
       if (familyActions.has(action)) {

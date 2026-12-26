@@ -1,8 +1,14 @@
 // The Fairy Post | Private Google Sheets and Forms connector
 // Paste the entire file into Code.gs in ONE private Apps Script project.
-// Set BRIDGE_SECRET in Project Settings > Script properties. Do not put it here.
-// Run setup, syncNow and installSync in that order. No web app is required for sync.
-const SITE_SYNC_URL = "https://fairypost.baselinksng.com/api/sync";
+// Set BRIDGE_SECRET and the environment's HTTPS SYNC_URL in Script properties.
+// Run setup, syncNow and installSync for guest sync. Vendors also require Vendors.gs
+// and a web app deployment. See the vendor setup instructions in README.md.
+function syncUrl_(props) {
+  const url = props.getProperty("SYNC_URL") || "";
+  if (!/^https:\/\/(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}\/api\/sync$/i.test(url))
+    throw Error("Set SYNC_URL to this environment's HTTPS /api/sync endpoint.");
+  return url;
+}
 const questions = [
   "Record ID",
   "Type",
@@ -70,10 +76,7 @@ function config_() {
     throw Error(
       "Set BRIDGE_SECRET in Script properties. Copy the production value exactly without quotes or extra spaces.",
     );
-  const url = p.getProperty("SYNC_URL");
-  if (url && url !== SITE_SYNC_URL)
-    throw Error("Check SYNC_URL. Expected " + SITE_SYNC_URL);
-  if (!url) p.setProperty("SYNC_URL", SITE_SYNC_URL);
+  syncUrl_(p);
   return p;
 }
 function history_(book, initialize) {
@@ -274,7 +277,7 @@ function reply(body) {
     ContentService.MimeType.JSON,
   );
 }
-// Read-only, paged export for migrating earlier History rows. Never accept guest mutations here.
+// Vendor operations and read-only export of earlier History rows share this authenticated entry point.
 function doPost(e) {
   try {
     const p = PropertiesService.getScriptProperties();
@@ -286,6 +289,7 @@ function doPost(e) {
     )
       return reply({ status: 403, error: "Invalid connection." });
     const cmd = body.cmd;
+    if (cmd?.action === "vendor") return vendorPost(cmd);
     if (
       cmd.action !== "export" ||
       !Number.isInteger(cmd.offset) ||
@@ -319,9 +323,7 @@ function doPost(e) {
   }
 }
 function syncRequest(props, body) {
-  if (props.getProperty("SYNC_URL") !== SITE_SYNC_URL)
-    throw Error("Run setup and check SYNC_URL.");
-  const r = UrlFetchApp.fetch(SITE_SYNC_URL, {
+  const r = UrlFetchApp.fetch(syncUrl_(props), {
     method: "post",
     headers: { Authorization: "Bearer " + props.getProperty("BRIDGE_SECRET") },
     contentType: "application/json",

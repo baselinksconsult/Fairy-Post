@@ -1,6 +1,7 @@
 import { cpSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildVendors } from "./build-vendors.js";
 export function build() {
   rmSync("dist", { recursive: true, force: true });
   // Publish only the artwork and libraries used by the private site.
@@ -62,11 +63,19 @@ export function build() {
   ])
     cpSync("src/" + file, "dist/" + file);
   cpSync("google/adapter.gs", "google/Code.gs");
+  buildVendors();
 }
 if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.env.VERCEL_ENV === "production") {
     const { checkEmail } = await import("./check-email.js");
-    checkEmail(process.env);
+    const { checkVendors } = await import("./check-vendors.js");
+    const emailReady = checkEmail(process.env);
+    const vendorsReady = checkVendors(process.env);
+    if (!emailReady || !vendorsReady) {
+      throw Error(
+        "Production settings incomplete. Run check:email and check:vendors.",
+      );
+    }
   }
   build();
 }

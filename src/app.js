@@ -834,7 +834,7 @@ function stopCamera() {
   }
 }
 async function startCamera() {
-  if (cameraOpen) return;
+  if (cameraOpen || looking) return;
   if (!navigator.mediaDevices?.getUserMedia)
     return notice(
       "Camera access needs a secure connection. Find the guest below.",
@@ -883,7 +883,9 @@ async function startCamera() {
           if (qr) {
             stopCamera();
             $("#res").textContent = "Checking this pass…";
-            await lookup("scan", { text: qr.data });
+            if (qr.data.startsWith("VD1."))
+              await vendorLookup("scan", { qr: qr.data });
+            else await lookup("scan", { text: qr.data });
             return;
           }
         }
@@ -898,21 +900,34 @@ async function startCamera() {
   }
 }
 let looking = false;
-async function lookup(action, params) {
+const vendorLookup = (op, params) => lookup(op, params, true);
+async function lookup(action, params, vendor = false) {
   if (looking) return;
   looking = true;
   const cam = $("#cam"),
-    find = $("#sf button");
-  cam.disabled = find.disabled = true;
-  $("#res").textContent = "Checking the guest list…";
+    find = $("#sf button"),
+    findVendor = $("#vfind button"),
+    host = $("#res");
+  cam.disabled = find.disabled = findVendor.disabled = true;
+  host.textContent = vendor
+    ? "Checking the vendor register…"
+    : "Checking the guest list…";
   try {
+    if (vendor) {
+      const { vendorGate } = await import("/vendor/gate.js");
+      return await vendorGate(action, params, {
+        host, esc, vendorLookup, report,
+      });
+    }
     show(await api(action, params));
   } catch (error) {
-    if ($("#res")) $("#res").textContent = "";
+    host.textContent = vendor
+      ? "Check the printed roster and call the planner."
+      : "";
     report(error);
   } finally {
     looking = false;
-    cam.disabled = find.disabled = false;
+    cam.disabled = find.disabled = findVendor.disabled = false;
   }
 }
 addEventListener("pagehide", stopCamera);
@@ -940,15 +955,22 @@ function gate() {
     $("#pf").onsubmit = (e) => signIn(e, "gate", $("#pn").value);
     return;
   }
-  gb.innerHTML = `<div class="row"><h2 style="font-size:40px">The gate</h2><span class="mut small">Guest check-in</span></div>
+  gb.innerHTML = `<div class="row"><h2 style="font-size:40px">The gate</h2><span class="mut small">Guest and vendor check-in</span></div>
  <div class="counts"></div>
- <div class="scan"><button class="btn" id="cam">Scan a Fairy Pass</button><form id="sf" style="display:flex;gap:8px"><input id="sq" required maxlength="90" placeholder="Family no. or name" aria-label="Find a guest"><button class="btn ghost" style="flex:none">Find</button></form></div>
- <div class="card" id="camera" hidden><video autoplay muted playsinline></video><p class="mut small">Hold the live Fairy Pass inside the frame.</p><button class="btn ghost" id="closeCam">Stop scanning</button></div>
+ <div class="scan"><button class="btn" id="cam">Scan guest or vendor pass</button><form id="sf" style="display:flex;gap:8px"><input id="sq" required maxlength="90" placeholder="Family no. or name" aria-label="Find a guest"><button class="btn ghost" style="flex:none">Find</button></form></div>
+ <form id="vfind" style="display:flex;gap:8px;margin-top:10px"><input id="vq" required maxlength="90" autocomplete="off" placeholder="Name, company or plate" aria-label="Find a vendor"><button class="btn ghost" style="flex:none">Find vendor</button></form>
+ <div class="card" id="camera" hidden><video autoplay muted playsinline></video><p class="mut small">Hold the pass inside the frame.</p><button class="btn ghost" id="closeCam">Stop scanning</button></div>
  <div id="res" aria-live="polite"></div>
  <div class="card box" style="margin-top:16px"><h3>Arrived</h3><div class="list"></div></div>`;
   updateArrivals();
   $("#cam").onclick = startCamera;
   $("#closeCam").onclick = stopCamera;
+  $("#vfind").onsubmit = (e) => {
+    e.preventDefault();
+    stopCamera();
+    const query = $("#vq").value.trim();
+    if (query) vendorLookup("find", { query });
+  };
   $("#sf").onsubmit = (e) => {
     e.preventDefault();
     stopCamera();

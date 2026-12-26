@@ -10,7 +10,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { parseEnv } from "node:util";
 
 test("Staff login settings do not require Google Sheets or Redis", async () => {
   const { staffMissingSettings } = await import("../server/config.js");
@@ -24,6 +25,76 @@ test("Staff login settings do not require Google Sheets or Redis", async () => {
     staffMissingSettings({ ...env, GATE_PIN: "123456" }, "gate", "login"),
     [],
   );
+});
+
+test("Fresh setup generates independent credentials and production builds enforce both offline checks", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "fairy-release-"));
+  try {
+    cpSync("environment.example", join(cwd, "environment.example"));
+    execFileSync(process.execPath, [join(process.cwd(), "scripts/setup.js")], {
+      cwd,
+    });
+    const settings = parseEnv(readFileSync(join(cwd, ".env.local"), "utf8"));
+    const keys = [
+      "PLANNER_KEY",
+      "SESSION_SECRET",
+      "BRIDGE_SECRET",
+      "OTP_HASH_SECRET",
+      "FAMILY_KEY",
+    ].map((k) => settings[k]);
+    assert.ok(keys.every((k) => k.length >= 16));
+    assert.equal(new Set(keys).size, keys.length);
+    const build = (overrides) =>
+      spawnSync(
+        process.execPath,
+        [
+          "--import",
+          "data:text/javascript,Date.now%3D()%3D%3EDate.parse('2026-12-25T12:00:00Z')",
+          join(process.cwd(), "scripts/build.js"),
+        ],
+        {
+          cwd,
+          encoding: "utf8",
+          env: {
+            ...settings,
+            VERCEL: "1",
+            VERCEL_ENV: "production",
+            EMAIL_VERIFICATION_ENABLED: "true",
+            DATABASE_URL: "postgresql://test.invalid/test",
+            GOOGLE_SCRIPT_URL: "https://script.google.com/macros/s/mock/exec",
+            UPSTASH_REDIS_REST_URL: "https://test.upstash.io",
+            UPSTASH_REDIS_REST_TOKEN: "mock",
+            APP_BASE_URL: "https://test.invalid",
+            RESEND_API_KEY: "mock",
+            EMAIL_FROM_ADDRESS: "sender@test.invalid",
+            INVITE_EXPIRES_AT: "2026-12-28T23:00:00Z",
+            VENDOR_RULES: "Test only",
+            ...overrides,
+          },
+        },
+      );
+    for (const field of ["VENDOR_RULES", "PLANNER_KEY", "OTP_HASH_SECRET"]) {
+      const failed = build({ [field]: "" });
+      assert.equal(failed.status, 1);
+      assert.match(failed.stderr, new RegExp(field));
+      assert.ok(
+        !keys.some((key) => (failed.stdout + failed.stderr).includes(key)),
+      );
+      assert.ok(!existsSync(join(cwd, "dist")));
+    }
+    for (const path of [
+      "src",
+      "google",
+      "server/vendor-state.js",
+      "node_modules/@fontsource",
+    ])
+      cpSync(path, join(cwd, path), { recursive: true });
+    const success = build({ PLANNER_KEY: "Pl@n#123" });
+    assert.equal(success.status, 0, success.stderr);
+    assert.ok(existsSync(join(cwd, "dist/vendor/index.html")));
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("Public story is isolated from private entry points and uses original artwork", () => {
@@ -67,6 +138,32 @@ test("Public story is isolated from private entry points and uses original artwo
         readFileSync(join("src/a", file)),
       );
     const vercel = JSON.parse(readFileSync("vercel.json", "utf8"));
+    for (const route of [
+      "/vendors",
+      "/vendors/manage",
+      "/vendors/pass",
+      "/planner",
+    ])
+      assert.ok(
+        vercel.rewrites.some(
+          (r) => r.source === route && r.destination === "/vendor/index.html",
+        ),
+      );
+    assert.ok(!existsSync(join(cwd, "dist/vendor-integration")));
+    assert.equal(
+      readFileSync(join(cwd, "google/Vendors.gs"), "utf8").replaceAll(
+        "\r\n",
+        "\n",
+      ),
+      readFileSync("google/Vendors.gs", "utf8").replaceAll("\r\n", "\n"),
+    );
+    const vendor = readdirSync(join(cwd, "dist/vendor"))
+      .map((file) => read("vendor/" + file))
+      .join("\n");
+    assert.doesNotMatch(
+      vendor,
+      /PLANNER_KEY|FAMILY_KEY|GATE_PIN|RESEND_API_KEY|SESSION_SECRET|BRIDGE_SECRET|localStorage|sessionStorage/,
+    );
     for (const route of ["/invite/:path*", "/gate", "/family", "/guest"])
       assert.ok(
         vercel.rewrites.some(

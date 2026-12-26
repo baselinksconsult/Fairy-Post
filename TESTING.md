@@ -1,5 +1,20 @@
 # The Fairy Post implementation and acceptance report
 
+## Vendor check-in verification, 26 December 2026
+
+The Node.js 24.24.0 build and all 60 project tests passed on Windows. A clean temporary setup generated separate credentials. A production-mode build succeeded with a synthetic eight-character planner key and stopped when the planner key, event rules or OTP secret was omitted. Run `npm run check:email` and `npm run check:vendors` against the target settings before release.
+
+- **Planner access** covered eight-character and longer keys, letters, numbers, special characters, rejection of blank, short and reused credentials, and the existing limit of ten attempts per five minutes. Chromium confirmed form validation and sign-in with an eight-character key.
+- **Registration and passes** covered three workers, replacement, contact changes, management link revocation and regeneration, approval, late changes, the Lagos deadline and 100 synthetic company submissions in memory.
+- **Admission** covered concurrent gate requests, mandatory wristbands, explicit checkout, one authorized return, delayed actions from an earlier visit and cancellation of a pending return after suspension.
+- **Google and email mocks** covered both vendor tabs, guest export, the scheduled purge, provider throttling, retry after a missing acknowledgement and cancellation of pending mail after revocation.
+- **Local Chromium** covered mobile registration, CSV import, portrait upload, replacement, driver instructions, planner approval, CSV download, A4 print output, QR decoding via a simulated camera, checkout, re-entry, management link controls and guest lookup.
+- **Guest load checks** passed 48 scenarios with 1,884 synthetic registrations in each of the in-memory and embedded PostgreSQL runs.
+
+Before circulation, the owner should verify the restricted staging workbook and sync trigger, confirm delivery to a controlled inbox, scan passes on the intended phones and print the full roster on an approved device. See [vendor release steps](README.md#before-live-registration).
+
+## Earlier guest verification report
+
 17 December 2026 · Windows · Node.js 24.24.0
 
 **Local build and automated checks passed. Live deployment and delivery remain unverified.** No real WhatsApp or email messages were sent. No online database, provider account, DNS, deployment or live workbook was changed.
@@ -142,13 +157,13 @@ Chrome and WebKit desktop mobile emulation passed at 320 pixels for email, 360 f
 
 ## Configuration and changed files
 
-The [setup guide](README.md) covers provider approval, estimated costs, migration and Vercel settings. The complete key list is in [.env.example](.env.example). Configure the following values only in the appropriate server environment.
+The [setup guide](README.md) covers provider approval, estimated costs, migration and Vercel settings. The complete key list is in [environment.example](environment.example). Configure the following values only in the appropriate server environment.
 
 `META_WHATSAPP_ACCESS_TOKEN`, `META_WHATSAPP_PHONE_NUMBER_ID`, `META_WHATSAPP_BUSINESS_ACCOUNT_ID`, `META_GRAPH_API_VERSION`, `META_WHATSAPP_AUTH_TEMPLATE`, `META_WHATSAPP_TEMPLATE_LANGUAGE`, `META_WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `META_APP_SECRET`, `META_RPS`, `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `EMAIL_FROM_NAME`, `EMAIL_FROM_ADDRESS`, `ORGANISER_EMAIL`, `RESEND_RPS`, `OTP_HASH_SECRET`, `OTP_EXPIRY_SECONDS`, `OTP_MAX_ATTEMPTS`, `OTP_RESEND_COOLDOWN_SECONDS`, `OTP_MAX_REQUESTS_PER_HOUR`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `DATABASE_URL`, `SESSION_SECRET`, `APP_BASE_URL`, `FAIRY_EVENT_JSON`, `GOOGLE_SCRIPT_URL`, `BRIDGE_SECRET`, `FAMILY_KEY`, `GATE_PIN`, `VENUE_ADDRESS`, `VENUE_MAP`, `INVITE_EXPIRES_AT`, `WHATSAPP_VERIFICATION_ENABLED`, `EMAIL_VERIFICATION_ENABLED`, `ORGANISER_NOTIFICATIONS_ENABLED`
 
 The update includes these files. The framework and dependency lockfile stayed unchanged.
 
-- `.env.example`
+- `environment.example`
 - `README.md`
 - `TESTING.md`
 - `api/auth/resend-otp.js`

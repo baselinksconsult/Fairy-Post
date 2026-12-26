@@ -196,7 +196,7 @@ test("Apps Script mock stores replies, retries pending form delivery and checks 
     appendRow: (row) => rows.push(row),
   };
   const secret = "s".repeat(48);
-  const values = { BRIDGE_SECRET: secret, BOOK_ID: "book", FORM_ID: "form" };
+  const values = { BRIDGE_SECRET: secret, BOOK_ID: "book", FORM_ID: "form", SYNC_URL: "https://staging.example/api/sync" };
   const props = {
     getProperty: (k) => values[k],
     setProperty: (k, v) => {
@@ -284,7 +284,7 @@ test("Apps Script mock stores replies, retries pending form delivery and checks 
   rows[0][8] = "WhatsApp";
   context.setup();
   context.setup();
-  assert.equal(values.SYNC_URL, "https://fairypost.baselinksng.com/api/sync");
+  assert.equal(values.SYNC_URL, "https://staging.example/api/sync");
   add("unrelated");
   context.installSync();
   context.installSync();
@@ -329,9 +329,9 @@ test("Apps Script mock stores replies, retries pending form delivery and checks 
       };
     },
   };
-  values.SYNC_URL = "https://wrong.example/api/sync";
+  values.SYNC_URL = "http://wrong.example/api/sync";
   assert.throws(() => context.syncHistory(), /SYNC_URL/);
-  values.SYNC_URL = "https://fairypost.baselinksng.com/api/sync";
+  values.SYNC_URL = "https://staging.example/api/sync";
   assert.throws(() => context.syncHistory(), /503/);
   failAck = false;
   context.syncNow();
@@ -857,6 +857,8 @@ test("First Google setup creates exactly one workbook and a linked nine-question
   assert.throws(() => c.setup(), /BRIDGE_SECRET/);
   assert.equal(created, 0);
   props.set("BRIDGE_SECRET", "s".repeat(40));
+  assert.throws(() => c.setup(), /SYNC_URL/);
+  props.set("SYNC_URL","https://staging.example/api/sync");
   c.setup();
   c.setup();
   assert.deepEqual(
