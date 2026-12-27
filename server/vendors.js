@@ -21,14 +21,14 @@ export function validPlannerKey(env) {
 }
 
 export function vendorConfig(env) {
-  const cutoff = Date.parse(env.VENDOR_CUTOFF || "2026-12-26T18:00:00+01:00");
+  const cutoff = Date.parse(env.VENDOR_CUTOFF || "2026-12-28T12:00:00+01:00");
   const start = Date.parse(
     env.VENDOR_GATE_START || "2026-12-28T00:00:00+01:00",
   );
   const end = Date.parse(env.VENDOR_GATE_END || "2026-12-29T00:00:00+01:00");
   const purge = Date.parse("2027-01-03T23:00:00+01:00");
-  if (!(cutoff < start))
-    vendorError("VENDOR_CUTOFF must precede VENDOR_GATE_START.", 503);
+  if (!(cutoff < end))
+    vendorError("VENDOR_CUTOFF must precede VENDOR_GATE_END.", 503);
   if (!(start < end))
     vendorError("VENDOR_GATE_START must precede VENDOR_GATE_END.", 503);
   if (!(end < purge))

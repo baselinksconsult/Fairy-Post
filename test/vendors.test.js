@@ -123,11 +123,24 @@ test("Three people, private edit, revoke replacement and reapprove. Guest or una
   assert.equal(list.companies[0].approved, 0);
   assert.equal(list.companies[0].people[2].role, "Driver");
 });
-test("Deadline at 18:00 Lagos, authorised late edits, gate hours, duplicate scans and explicit checkout", async (t) => {
+test("Deadline at noon Lagos, authorised late edits, gate hours, duplicate scans and explicit checkout", async (t) => {
   const { publicForm: a, planner: p, gate: g, second: h } = setup(t);
+  const login = (gate) =>
+    gate("staff", { action: "login", role: "gate", key: env.GATE_PIN });
+  t.mock.timers.setTime(cfg.start - 1);
+  await login(g);
+  await g("find", { query: "Kitchen" }, 403);
+  const noon = Date.parse("2026-12-28T12:00:00+01:00");
+  t.mock.timers.setTime(noon - 1);
+  const config = await a("config");
+  assert.equal(config.cutoff, noon);
+  assert.equal(config.closed, false);
   const r = await a("save", { request: key(), data });
   const edit = token(r.links.edit);
-  t.mock.timers.setTime(cfg.cutoff);
+  await login(g);
+  await g("find", { query: "Kitchen" }, 404); // Still awaiting planner approval.
+  t.mock.timers.setTime(noon);
+  assert.equal((await a("config")).closed, true);
   await a("save", { request: key(), data, token: edit, version: 1 }, 403);
   await a("save", { request: key(), data }, 403);
   assert.ok((await a("read", { token: edit })).closed);
@@ -152,12 +165,6 @@ test("Deadline at 18:00 Lagos, authorised late edits, gate hours, duplicate scan
   });
   assert.equal(edited.links.passes.length, 4);
   const { qr } = await a("pass", { token: token(edited.links.passes[2].url) });
-  const login = (gate) =>
-    gate("staff", { action: "login", role: "gate", key: env.GATE_PIN });
-  await login(g);
-  await g("scan", { qr }, 403);
-  t.mock.timers.setTime(cfg.start + 36000000);
-  await login(g);
   await login(h);
   const v = await g("scan", { qr });
   assert.equal(v.role, "Driver");
@@ -753,6 +760,13 @@ test("Offline vendor checks cover separate credentials, Google URL fallback, tim
     );
     assert.ok(!issues.join("").includes(env.FAMILY_KEY));
   }
+  assert.match(
+    vendorIssues({
+      ...settings,
+      VENDOR_CUTOFF: new Date(cfg.end).toISOString(),
+    }).join(""),
+    /VENDOR_CUTOFF must precede VENDOR_GATE_END/,
+  );
   t.mock.timers.setTime(cfg.end);
   assert.match(vendorIssues(settings).join(""), /VENDOR_GATE_END/);
 });
