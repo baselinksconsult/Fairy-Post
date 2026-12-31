@@ -661,6 +661,51 @@ test("Production vendor requests use the existing authenticated Google bridge an
   assert.deepEqual(calls, ["limit", "list"]);
 });
 
+test("Planner session check needs no Sheets access and never grants access on its own", async (t) => {
+  const { planner } = setup(t);
+  const check = () => planner("config", { plannerSession: true });
+  assert.ok(!("plannerSignedIn" in (await planner("config"))));
+  assert.equal((await check()).plannerSignedIn, false);
+  await planner("list", { plannerSignedIn: true }, 401);
+  await planner("login", { key: env.PLANNER_KEY });
+  assert.equal((await check()).plannerSignedIn, true);
+  t.mock.timers.tick(8 * 3600000);
+  assert.equal((await check()).plannerSignedIn, false);
+  await planner("list", {}, 401);
+});
+
+test("Planner retries lock contention, keeps its session on a busy list and respects throttling", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: cfg.end + 1000 });
+  const settings = vendorSettings();
+  const calls = [];
+  let locked = 2;
+  let throttled = false;
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    const { cmd } = JSON.parse(init.body);
+    calls.push(cmd.op);
+    if (throttled) return Response.json({ status: 429, error: "Too many attempts." });
+    if (locked-- > 0)
+      return Response.json({ status: 503, busy: true, error: "Roster busy. Please retry." });
+    return Response.json({
+      vendorProtocol: 2,
+      data: cmd.op === "list" ? { companies: [], closed: true } : {},
+    });
+  });
+  const planner = session(makeVendors(settings));
+  assert.equal((await planner("config", { plannerSession: true })).plannerSignedIn, false);
+  assert.deepEqual(calls, []);
+  await planner("login", { key: settings.PLANNER_KEY });
+  assert.deepEqual(calls, ["limit", "limit", "limit"]);
+  locked = 3;
+  await planner("list", {}, 503);
+  assert.equal((await planner("config", { plannerSession: true })).plannerSignedIn, true);
+  assert.equal((await planner("list")).closed, true);
+  assert.deepEqual(calls.slice(3), ["list", "list", "list", "list"]);
+  throttled = true;
+  await planner("login", { key: settings.PLANNER_KEY }, 429);
+  assert.equal(calls.length, 8);
+});
+
 test("Planner login and preflight accept distinct keys starting at eight characters", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: start });
   const settings = vendorSettings();

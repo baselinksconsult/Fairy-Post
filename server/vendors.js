@@ -56,7 +56,11 @@ export async function vendorGoogle(cmd, env) {
     !(env.BRIDGE_SECRET?.length >= 32)
   )
     vendorError("Vendor storage is not connected.", 503);
-  for (let n = 0; n < 2; n++) {
+  // Sheets sync shares the Apps Script lock. A busy reply means the
+  // operation never ran. Keep retries within the browser's 55s deadline.
+  const opening = cmd.op === "list" || (cmd.op === "limit" && cmd.scope === "login");
+  const deadline = Date.now() + 48000;
+  for (let n = 0; ; n++) {
     const r = await fetch(url, {
       method: "POST",
       body: JSON.stringify({
@@ -64,13 +68,19 @@ export async function vendorGoogle(cmd, env) {
         cmd: { ...cmd, action: "vendor" },
       }),
       headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(
+        Math.max(1, Math.min(20000, deadline - Date.now())),
+      ),
     });
     if (!r.ok) vendorError("Vendor storage unavailable.", 503);
     const body = await r.json();
-    if (body.status === 503 && body.busy && !n) {
-      await new Promise((r) => setTimeout(r, 300));
-      continue;
+    if (body.status === 503 && body.busy === true) {
+      const delay = n === 0 ? 300 : 1500;
+      if (n < (opening ? 2 : 1) && Date.now() + delay < deadline) {
+        await new Promise((r) => setTimeout(r, delay));
+        continue;
+      }
+      vendorError("The vendor register is busy. Please try again shortly.", 503);
     }
     if (body.error) vendorError(body.error, body.status || 503);
     if (!body.data || body.vendorProtocol !== 2)
@@ -269,6 +279,7 @@ export function makeVendors(env, store = vendorGoogle, local = false) {
       const throttle = (scope, max, seconds) =>
         db({
           op: "limit",
+          scope,
           bucket: sign(
             "vendors:" +
               scope +
@@ -280,6 +291,7 @@ export function makeVendors(env, store = vendorGoogle, local = false) {
         });
       if (op === "config")
         return send({
+          ...(b.plannerSession === true && { plannerSignedIn: !!planner }),
           closed: now >= config.cutoff,
           cutoff: config.cutoff,
           rules: config.rules,

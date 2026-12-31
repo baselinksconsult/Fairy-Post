@@ -534,12 +534,36 @@ function login() {
   main.innerHTML = `<form id="login" class="center paper">${crest}<h1>Planner access</h1><p class="subtitle">Vendor register · 28 December 2026</p>${field("Planner key", "key", "", 'autocomplete=current-password minlength="8" pattern=".*\\S.*"', "password")}<button>Open register</button><div class="error" id="error"></div></form>`;
   $("#login").onsubmit = (e) => {
     e.preventDefault();
-    run($("#login button"), async () => {
-      await api("login", { key: $("#login input").value });
-      await planner();
+    const button = $("#login button");
+    run(button, async () => {
+      button.textContent = "Signing in…";
+      try {
+        await api("login", { key: $("#login input").value });
+      } finally {
+        button.textContent = "Open register";
+      }
+      await openRegister();
     });
   };
 }
+async function openRegister() {
+  main.innerHTML = '<div class="loading" role="status">Opening the vendor register…</div>';
+  try {
+    await planner();
+  } catch (e) {
+    if (e.status === 401) {
+      login();
+      $("#error").textContent =
+        "Your planner session is unavailable. Allow site cookies and sign in again.";
+      return;
+    }
+    const message = e.status ? e.message : "Check your connection and try again.";
+    main.innerHTML = `<section class="paper center">${crest}<h1>Vendor register</h1>
+      <p class="gap" role="alert">${esc(message)}</p>
+      <div class="tools">${btn("Retry register", "retryRegister", "")}${btn("Sign out", "signout")}</div></section>`;
+  }
+}
+tools.retryRegister = openRegister;
 const normal = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 let roster,
   filter = "",
@@ -807,9 +831,13 @@ tools.print = async () => {
   print.remove();
 };
 async function start() {
-  cfg = await api("config");
+  cfg = await api("config", isPlanner ? { plannerSession: true } : {});
   if (cfg.local) $("#occasion").textContent = "Local test only";
-  if (isPlanner) return planner();
+  if (isPlanner) {
+    document.title = "Planner · The Fairy Post";
+    if (cfg.plannerSignedIn === false) return login();
+    return openRegister();
+  }
   if (path === "/vendors/pass") return pass();
   if (path === "/vendors/manage") return editPage(token);
   register();
