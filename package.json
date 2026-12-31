@@ -27,7 +27,8 @@
     "@upstash/redis": "1.41.1",
     "@vercel/functions": "4.0.3",
     "libphonenumber-js": "1.13.19",
-    "pg": "8.23.1"
+    "pg": "8.23.1",
+    "write-excel-file": "4.1.24"
   },
   "devDependencies": {
     "prettier": "3.10.3"

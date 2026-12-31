@@ -81,6 +81,7 @@ async function api(action, body = {}) {
     body: JSON.stringify({ action, ...body }),
     signal: AbortSignal.timeout(45000),
   });
+  if (action === "exportAttendance" && response.ok) return response.blob();
   const data = await response.json();
   if (EMAIL_ONLY && action === "open") {
     // Ignore older challenges from other channels, including after refresh.
@@ -1227,8 +1228,56 @@ function paintFamilyTotals() {
     ? `${opened} opened · ${confirmed} accepted · ${declined} declined · ${registered - replied} awaiting a reply`
     : "Your guest list is empty. Choose Shared links for a group or New letter for one guest.";
 }
+function showAttendanceExport() {
+  if (!G.famOK || active() !== "family" || $("#attendance-export")) return;
+  const dialog = document.createElement("dialog");
+  dialog.id = "attendance-export";
+  dialog.className = "card box copy-dialog";
+  dialog.setAttribute("aria-labelledby", "export-title");
+  dialog.innerHTML = `<form>
+    <h3 id="export-title">Export Attendance</h3>
+    <label for="attendance-date">Attendance date (WAT)</label>
+    <input type="date" id="attendance-date" value="2026-12-28" required>
+    <button class="btn" value="xlsx">Download Excel (.xlsx)</button>
+    <button class="btn ghost" value="csv">Download CSV (.csv)</button>
+    <button class="back" type="button">Cancel</button>
+  </form>`;
+  const form = dialog.querySelector("form");
+  const input = form.querySelector("input");
+  form.querySelector(".back").onclick = () => dialog.close();
+  dialog.onclose = () => dialog.remove();
+  dialog.oncancel = (e) => {
+    if (input.disabled) e.preventDefault();
+  };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    if (input.disabled || !e.submitter) return;
+    const date = input.value,
+      format = e.submitter.value;
+    run(e.submitter, async () => {
+      for (const control of form.elements) control.disabled = true;
+      try {
+        const blob = await api("exportAttendance", { date, format });
+        if (!G.famOK || !dialog.open) return;
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = "The-Fairy-Post-Attendance-" + date + "." + format;
+        dialog.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+        notice("Attendance download started.");
+      } finally {
+        dialog.close();
+      }
+    });
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
 function family() {
   if (!G.famOK) {
+    $("#attendance-export")?.close();
     fb.innerHTML = `<form class="card pin" id="ff"><img src="/a/m.svg" alt=""><p class="kicker">THE FAIRY POST</p><h2 style="font-size:38px;margin:8px 0">The Family Room</h2><p class="mut">Enter the family key.</p><input id="fk" required type="password" autocapitalize="none" style="text-align:center;font-size:24px;letter-spacing:.2em" aria-label="Family key"><button class="btn" style="width:100%;margin-top:12px">Come in</button></form>`;
     $("#ff").onsubmit = (e) => signIn(e, "family", $("#fk").value.trim());
     return;
@@ -1258,7 +1307,9 @@ function family() {
  }<h3 style="margin-top:18px">Kept private</h3><p class="mut" style="margin:0">${blocked} unsuccessful verification or access attempt${blocked === 1 ? "" : "s"} ${blocked === 1 ? "was" : "were"} stopped.</p></div>
  <div class="card box"><h3>Tell the team</h3><p class="mut small" style="margin-top:0">Anything you want changed, added or done. Your note is saved in the family’s private workbook.</p><form id="tf"><textarea id="tt" maxlength="1000" rows="3" required placeholder="e.g. Add my brother's family, 2 adults, 3 children"></textarea><button class="btn" style="width:100%;margin-top:10px">Send to the team</button></form>${S.notes.map((n) => `<div class="li"><span class="small">${esc(n.t)}</span><span class="mut small">${hm(n.at)} · received</span></div>`).join("")}</div></div>`;
   if (G.tab === "guests")
-    body = `<div class="card box"><h3>Guest list</h3>${S.guests.map(guestRow).join("") || '<p class="mut">No letters yet.</p>'}</div>`;
+    body = `<div class="card box"><div class="row"><h3>Guest list</h3>
+      <button class="btn ghost" type="button" id="export-attendance" aria-haspopup="dialog">Export Attendance</button>
+    </div>${S.guests.map(guestRow).join("") || '<p class="mut">No letters yet.</p>'}</div>`;
   if (G.tab === "groups") body = sharedLinks();
   if (G.tab === "new")
     body = `<form class="card box" id="nf" style="max-width:560px"><h3>Send a new letter</h3><p class="mut small" style="margin-top:0">Share the invitation link privately with your guest.</p>
@@ -1317,6 +1368,7 @@ function family() {
     else button.removeAttribute("aria-current");
   }
   $("#family-content").innerHTML = body;
+  if (G.tab === "guests") $("#export-attendance").onclick = showAttendanceExport;
   if (G.tab === "over") paintFamilyTotals();
   const copy = async (t, b) => {
     const label = b.textContent;

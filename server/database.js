@@ -99,6 +99,31 @@ export function snapshot(g) {
   return { ...clean, verified: !!g.device, recordFormat: 2 };
 }
 export function postgres(cmd, env, pool = database(env)) {
+  if (cmd.action === "exportAttendance") {
+    // One consistent read. The unique family number survives Sheets sync,
+    // which clears snapshots. Keep preceding counts for midnight deltas.
+    return pool.query(
+      `WITH admissions AS (
+         SELECT event->>'no' AS family,
+                jsonb_agg(jsonb_build_object(
+                  'record', record, 'at', event->'at', 't', event->'t',
+                  'n', event->'n', 'inK', snapshot->'inK'
+                ) ORDER BY seq) AS history,
+                bool_or((event->>'at')::bigint >= $1 AND (event->>'at')::bigint < $2) AS selected
+           FROM fp_event
+          WHERE coalesce(event->>'x', '0') = '0' AND coalesce(event->>'kind', '') = ''
+            AND event->>'t' LIKE '% family % children, % adults'
+          GROUP BY event->>'no'
+       )
+       SELECT g.id, body->>'no' AS no, body->>'name' AS name,
+              body->>'phone' AS phone, body->>'email' AS email,
+              nullif(body->'rsvp', 'null'::jsonb) - 'notes' AS rsvp, body->'at' AS at,
+              body->'inA' AS "inA", body->'inK' AS "inK", history
+         FROM fp_guest g LEFT JOIN admissions ON family = body->>'no'
+        WHERE selected OR ((body->>'at')::bigint >= $1 AND (body->>'at')::bigint < $2)`,
+      [cmd.start, cmd.end],
+    ).then(({ rows }) => rows);
+  }
   return transaction(pool, async (client) => {
     const { action } = cmd;
     const query = (sql, params) => client.query(sql, params);

@@ -132,6 +132,7 @@ export function makeHandler(
         });
       }
       const familyActions = new Set([
+        "exportAttendance",
         "createGroup",
         "closeGroup",
         "family",
@@ -211,6 +212,10 @@ export function makeHandler(
       };
       if (familyActions.has(action)) {
         requireRole("family");
+        if (action === "exportAttendance") {
+          const { attendanceResponse } = await import("./attendance.js");
+          return await attendanceResponse(b, db, getEvent, headers);
+        }
         if (action === "createGroup")
           return result(
             await db({
@@ -514,6 +519,7 @@ export function makeHandler(
       return result(data);
     } catch (e) {
       const knownActions = new Set([
+        "exportAttendance",
         "resume",
         "login",
         "family",

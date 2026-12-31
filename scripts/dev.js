@@ -103,7 +103,7 @@ createServer(async (req, res) => {
         request,
       );
       res.writeHead(response.status, Object.fromEntries(response.headers));
-      return res.end(await response.text());
+      return res.end(Buffer.from(await response.arrayBuffer()));
     }
     const direct = /^\/(?:gate|family|guest)\/?$|^\/invite(?:\/.*)?$/.test(
       path,

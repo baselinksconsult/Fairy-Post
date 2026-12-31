@@ -19,6 +19,13 @@ export function localStore(path) {
   }
   return (cmd) => {
     const list = structuredClone(state.guests);
+    if (cmd.action === "exportAttendance") {
+      const families = new Map(list.map((g) => [g.no, { ...g, history: [] }]));
+      for (const event of state.events)
+        if (!event.x && !event.kind)
+          families.get(event.no)?.history.push(event);
+      return [...families.values()];
+    }
     const { data, guest, event, group } = cmd.groupCode
       ? sharedTransition(
           structuredClone(state.groups?.[cmd.groupCode]),

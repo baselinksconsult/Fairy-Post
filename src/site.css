@@ -229,4 +229,7 @@ button[aria-busy=true]{cursor:wait}
 .msg{overflow-wrap:anywhere}
 .copy-dialog{width:min(92vw,520px);margin:auto;color:inherit}
 .copy-dialog::backdrop{background:rgba(35,15,42,.45)}
+#attendance-export{width:min(92vw,380px)}
+#attendance-export button{display:block;width:100%;margin-top:14px}
+#attendance-export input{max-width:100%;min-height:48px}
 .copy-dialog textarea{margin:12px 0;overflow-wrap:anywhere}
