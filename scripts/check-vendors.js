@@ -12,7 +12,7 @@ function timestamp(value) {
   if (!m || !Number.isFinite(Date.parse(value))) return false;
   return new Date(m[1]).toISOString().slice(0, 10) === m[1];
 }
-export function vendorIssues(env) {
+export function vendorIssues(env, { allowClosedGate = false } = {}) {
   const issues = new Map();
   const invalid = (key, message) => issues.set(key, key + " — " + message);
   if (!validPlannerKey(env))
@@ -75,7 +75,7 @@ export function vendorIssues(env) {
       invalid(key, "use an ISO date and time including the timezone.");
   try {
     const cfg = vendorConfig(env);
-    if (Date.now() >= cfg.end)
+    if (!allowClosedGate && Date.now() >= cfg.end)
       invalid(
         "VENDOR_GATE_END",
         "the gate window has ended. Review the event dates.",
@@ -86,11 +86,13 @@ export function vendorIssues(env) {
   }
   return [...issues.values()];
 }
-export function checkVendors(env) {
-  const errors = vendorIssues(env);
+export function checkVendors(env, options) {
+  const errors = vendorIssues(env, options);
   for (const message of errors) console.error(message);
   if (errors.length) return false;
   const cfg = vendorConfig(env);
+  if (Date.now() >= cfg.end)
+    console.warn("VENDOR_GATE_END has passed. Vendor gate access remains closed.");
   if (Date.now() >= cfg.cutoff)
     console.warn(
       "VENDOR_CUTOFF has passed. Public registration and edits are closed.",

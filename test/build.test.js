@@ -44,12 +44,12 @@ test("Fresh setup generates independent credentials and production builds enforc
     ].map((k) => settings[k]);
     assert.ok(keys.every((k) => k.length >= 16));
     assert.equal(new Set(keys).size, keys.length);
-    const build = (overrides) =>
+    const build = (overrides, now = "2026-12-25T12:00:00Z") =>
       spawnSync(
         process.execPath,
         [
           "--import",
-          "data:text/javascript,Date.now%3D()%3D%3EDate.parse('2026-12-25T12:00:00Z')",
+          `data:text/javascript,Date.now%3D()%3D%3EDate.parse('${now}')`,
           join(process.cwd(), "scripts/build.js"),
         ],
         {
@@ -92,6 +92,28 @@ test("Fresh setup generates independent credentials and production builds enforc
     const success = build({ PLANNER_KEY: "Pl@n#123" });
     assert.equal(success.status, 0, success.stderr);
     assert.ok(existsSync(join(cwd, "dist/vendor/index.html")));
+    const afterEvent = (overrides) =>
+      build(
+        {
+          PLANNER_KEY: "Pl@n#123",
+          INVITE_EXPIRES_AT: "2027-01-02T23:00:00Z",
+          ...overrides,
+        },
+        "2026-12-31T12:00:00Z",
+      );
+    const closed = afterEvent({});
+    assert.equal(closed.status, 0, closed.stderr);
+    assert.match(closed.stderr, /VENDOR_GATE_END has passed/);
+    assert.ok(existsSync(join(cwd, "dist/app.js")));
+    for (const VENDOR_GATE_END of [
+      "2026-12-28T23:00",
+      "2026-12-27T23:00:00Z",
+      "2027-01-05T00:00:00Z",
+    ]) {
+      const failed = afterEvent({ VENDOR_GATE_END });
+      assert.equal(failed.status, 1);
+      assert.match(failed.stderr, /VENDOR_GATE_END/);
+    }
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

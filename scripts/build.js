@@ -70,7 +70,8 @@ if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const { checkEmail } = await import("./check-email.js");
     const { checkVendors } = await import("./check-vendors.js");
     const emailReady = checkEmail(process.env);
-    const vendorsReady = checkVendors(process.env);
+    // Post-event reports still need deployments after the vendor gate closes.
+    const vendorsReady = checkVendors(process.env, { allowClosedGate: true });
     if (!emailReady || !vendorsReady) {
       throw Error(
         "Production settings incomplete. Run check:email and check:vendors.",
